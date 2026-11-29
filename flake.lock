@@ -7749,15 +7749,15 @@
         "v_flakes": "v_flakes_14"
       },
       "locked": {
-        "lastModified": 1795562440,
-        "narHash": "sha256-14I4rZckXhIEqErlwPutEcY9w9x9CLM1WkCsyoQOe/o=",
-        "owner": "valeratrades",
+        "lastModified": 1795972896,
+        "narHash": "sha256-B0F/f7vFgxUgTLTgyQxcK9nIAVOOxXHFRZx6eSERAU4=",
+        "owner": "EV-Main",
         "repo": "tedi",
-        "rev": "fab2549e9c74b921aca05fdc6e10d040cacb0285",
+        "rev": "d6ba4882dcb3af3abb0ced78bef301139b35cf37",
         "type": "github"
       },
       "original": {
-        "owner": "valeratrades",
+        "owner": "EV-Main",
         "ref": "cached",
         "repo": "tedi",
         "type": "github"

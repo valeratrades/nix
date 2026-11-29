@@ -90,7 +90,7 @@
     # -----------------------------------------------------------------
     # My packages
     # ----------------------------------------------------------------
-    tedi.url = "github:valeratrades/tedi?ref=cached";
+    tedi.url = "github:EV-Main/tedi?ref=cached";
     booktyping.url = "github:valeratrades/booktyping?ref=cached";
     decant = {
       url = "github:valeratrades/decant";
