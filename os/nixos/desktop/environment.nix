@@ -100,7 +100,7 @@
   # managed settings outrank every other layer: no session writes memory a later one reads.
   # A session's own dir (projects/<proj>/<session>/memory, set by `cl`) is one level deeper than these.
   environment.etc."claude-code/managed-settings.json".text = builtins.toJSON {
-    permissions.deny = lib.concatMap (p: [ "Edit(${p})" "Write(${p})" ]) [
+    permissions.deny = map (p: "Edit(${p})") [
       "~/.claude/projects/*/memory/**"
       "~/.claude/agent-memory/**"
       "**/.claude/agent-memory/**"
