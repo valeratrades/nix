@@ -76,7 +76,7 @@
     #CLAUDE_CODE_DISABLE_ADAPTIVE_THINKING = "1";
     #MAX_THINKING_TOKENS = 63999;
 
-    CLAUDE_CODE_DISABLE_AUTO_MEMORY = "1"; # `cl` re-enables it per-session
+    CLAUDE_CODE_DISABLE_AUTO_MEMORY = "1"; # `cl` re-enables it, in a dir of the session's own
     CLAUDE_CODE_DISABLE_ORG_MEMORY = "1";
     CLAUDE_CODE_DISABLE_FEEDBACK_SURVEY = "1";
 #,}}}1
@@ -96,6 +96,17 @@
     DISABLE_TELEMETRY = "1";
     CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC = "1"; # serveys and shit
   });
+
+  # managed settings outrank every other layer: no session writes memory a later one reads.
+  # A session's own dir (projects/<proj>/<session>/memory, set by `cl`) is one level deeper than these.
+  environment.etc."claude-code/managed-settings.json".text = builtins.toJSON {
+    permissions.deny = lib.concatMap (p: [ "Edit(${p})" "Write(${p})" ]) [
+      "~/.claude/projects/*/memory/**"
+      "~/.claude/agent-memory/**"
+      "**/.claude/agent-memory/**"
+      "**/.claude/agent-memory-local/**"
+    ];
+  };
 
   systemd.services.hibernate-prepare = {
     description = "Prepare for hibernate by killing memory-heavy processes";
