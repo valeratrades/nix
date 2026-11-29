@@ -216,10 +216,10 @@
 (defwidget ping []
 	(box
 		:space-evenly false
-		(box :class {uplink_poll.warn ? "warn" : ""} " ${uplink_poll.content}")
+		(box :class {uplink_poll.warn ? "warn" : ""} "${uplink_poll.content} ")
 		(box
 			:class {ping_poll > 150 || ping_poll == "None" ? "warn" : ""}
-			" ${ping_poll == "None" ? "No WiFi" : ping_poll == "Some" ? "Some WiFi" : "${ping_poll}ms"}")))
+			"${ping_poll == "None" ? "No WiFi" : ping_poll == "Some" ? "Some WiFi" : "${ping_poll}ms"}")))
 
 ;; Volume ;;
 (defpoll microphone_poll :initial "{}" :interval "750ms" "./modules/microphone.sh")

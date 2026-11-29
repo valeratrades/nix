@@ -3,7 +3,7 @@
 mute=$(pamixer --default-source --get-mute)
 
 if [ "$mute" = "true" ]; then
-	volume=""
+	volume=" "
 	icon=""
 else 
 	volume=$(pamixer --default-source --get-volume)
