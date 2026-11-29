@@ -156,6 +156,18 @@ struct Args {
     /// Quiet mode (shows persistent notification instead of beeping)
     #[arg(short, long)]
     quiet: bool,
+
+    /// Label shown left of the time, as `name: 1:23:00`
+    #[arg(short, long, value_parser = parse_name)]
+    name: Option<String>,
+}
+
+fn parse_name(s: &str) -> Result<String, String> {
+    const MAX: usize = 16;
+    match s.chars().count() {
+        n if n > MAX => Err(format!("{n} chars, at most {MAX}")),
+        _ => Ok(s.to_string()),
+    }
 }
 
 /// seconds to count down from
@@ -248,9 +260,9 @@ fn format_time(left: i32) -> String {
     }
 }
 
-fn draw_line(left: i32, paused: bool) {
+fn draw_line(prefix: &str, left: i32, paused: bool) {
     let tag = if paused { " [paused]" } else { "" };
-    print!("\r\x1b[K{}{tag}", format_time(left));
+    print!("\r\x1b[K{prefix}{}{tag}", format_time(left));
     let _ = std::io::stdout().flush();
 }
 
@@ -287,7 +299,8 @@ fn set_paused(paused: bool) -> Result<(), String> {
 
 /// Blocks until Ctrl-C, SIGINT/SIGTERM, or external cancellation; owns the terminal (raw mode) and the process' SIGINT/SIGTERM handlers meanwhile.
 /// `on_pause` sees every pause and resume, from Space, MPRIS or `--halt`/`--resume`, and a final resume on exit if paused.
-pub fn run(countdown: Option<Countdown>, quiet: bool, mut on_pause: impl FnMut(bool)) -> Result<(), String> {
+pub fn run(countdown: Option<Countdown>, name: Option<&str>, quiet: bool, mut on_pause: impl FnMut(bool)) -> Result<(), String> {
+    let prefix = name.map(|n| format!("{n}: ")).unwrap_or_default(); // no name, no label
     let notify = countdown.is_some();
     let mut left = countdown.map_or(0, |c| c.0); // count-up starts at 0:00
     let mut notified = false;
@@ -313,7 +326,7 @@ pub fn run(countdown: Option<Countdown>, quiet: bool, mut on_pause: impl FnMut(b
             while read_control().as_deref() == Some("paused") {
                 match &keys {
                     Some(keys) => {
-                        draw_line(left, true);
+                        draw_line(&prefix, left, true);
                         if space_pressed_within(keys, Duration::from_millis(100))? {
                             set_paused(false)?;
                         }
@@ -331,13 +344,13 @@ pub fn run(countdown: Option<Countdown>, quiet: bool, mut on_pause: impl FnMut(b
             break;
         }
 
-        let display = format_time(left);
+        let display = format!("{prefix}{}", format_time(left));
         Command::new("eww")
             .args(["update", &format!("timer={display}")])
             .status()
             .map_err(|e| e.to_string())?;
         if let Some(keys) = &keys {
-            draw_line(left, false);
+            draw_line(&prefix, left, false);
             // consume the 1s tick while staying responsive to Space
             let end = std::time::Instant::now() + Duration::from_secs(1);
             loop {
@@ -444,7 +457,7 @@ pub fn main() {
         },
         false => args.time,
     };
-    if let Err(e) = run(countdown, args.quiet, |_| {}) {
+    if let Err(e) = run(countdown, args.name.as_deref(), args.quiet, |_| {}) {
         eprintln!("{e}");
         std::process::exit(1);
     }
