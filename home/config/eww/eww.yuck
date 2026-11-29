@@ -212,11 +212,11 @@
 
 ; Network
 (defpoll ping_poll :interval "30s" "./modules/ping.sh")
-(defpoll uplink_poll :initial '{"icon": "", "name": "", "warn": false}' :interval "10s" "./modules/uplink.sh")
+(defpoll uplink_poll :interval "10s" "./modules/uplink.sh")
 (defwidget ping []
 	(box
 		:space-evenly false
-		(box :class {uplink_poll.warn ? "warn" : ""} " ${uplink_poll.icon}${uplink_poll.name != "" ? " ${uplink_poll.name}" : ""}")
+		(box :class {uplink_poll.warn ? "warn" : ""} " ${uplink_poll.content}")
 		(box
 			:class {ping_poll > 150 || ping_poll == "None" ? "warn" : ""}
 			" ${ping_poll == "None" ? "No WiFi" : ping_poll == "Some" ? "Some WiFi" : "${ping_poll}ms"}")))
