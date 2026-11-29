@@ -28,7 +28,6 @@ Ours:
   -m <model>                            Model
   -[sof]                                Model letters, bundle with other short
                                         flags: s sonnet, o opus, f fable
-  --no-verify                           Skip the AGENTS.md / .gitignore check
   Projects in $utmost_importance_projects default to fable and refuse opus
 
   auto on|off                           Toggle auto account rotation
@@ -90,7 +89,6 @@ Ours:
 
     set -l base_cmd claude --dangerously-skip-permissions
     set -l repo (command git rev-parse --show-toplevel 2>/dev/null)
-    set -l no_verify 0
     set -l passthrough_args
     set -l expect_model 0
 
@@ -111,8 +109,6 @@ Ours:
             set resume_pick 1
         else if [ $resume_pick -eq 1 ] && [ -z "$session_id" ] && string match -qr '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' -- $arg
             set session_id $arg
-        else if [ "$arg" = --no-verify ]
-            set no_verify 1
         else if [ "$arg" = -m ]
             set expect_model 1
         else if string match -qr '^-[a-z]+$' -- $arg
@@ -189,11 +185,9 @@ Ours:
         set -a passthrough_args --settings "{\"autoMemoryDirectory\":\"$proj_dir/$session_id/memory\"}"
     end
 
-    if [ $no_verify -eq 0 ] && [ -n "$repo" ] && [ -f "$repo/AGENTS.md" ]
+    if [ -n "$repo" ] && [ -f "$repo/AGENTS.md" ]
         if not git -C $repo check-ignore -q -- .claude/
-            echo "cl: AGENTS.md found, but .claude/ is not excluded in .gitignore" >&2
-            echo "    Add '.claude/' to $repo/.gitignore to avoid committing LLM-specific files" >&2
-            return 1
+            echo "cl: warning: AGENTS.md found, but .claude/ is not excluded in $repo/.gitignore" >&2
         end
         if not test -f "$repo/.claude/CLAUDE.md"
             mkdir -p "$repo/.claude"
