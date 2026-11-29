@@ -10,7 +10,7 @@ function dust_s --wraps dust; dust -x /home/v/s $argv; end
 # for super ls
 function sl
     if test -f "$argv[1]"
-        bat $argv[1]
+        bat --file-name (realpath -s $argv[1]) $argv[1]
         return
     end
     set -l dir (test (count $argv) -eq 1; and echo $argv[1]; or echo .)
