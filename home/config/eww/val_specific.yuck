@@ -7,10 +7,8 @@
 		(box :class {disk_poll.s > 90 ? "warn" : ""} ",s${disk_poll.s}%")))
 
 (defpoll tether_poll :initial "" :interval "5s" "./modules/tether.sh")
-(defpoll uplink_poll :initial "" :interval "10s" "./modules/uplink.sh")
 (defwidget val_specific []
 	(box
 		:space-evenly false
 		(box :class "warn" :visible {tether_poll != ""} "󰄜${tether_poll} ")
-		(box :visible {uplink_poll != ""} "${uplink_poll}")
 		(disk)))

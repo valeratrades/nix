@@ -4,7 +4,7 @@ HOST="8.8.8.8"
 
 # Some networks are blocking pings, so in these cases have to settle for knowing there is some connection.
 if ! ping=$(timeout 2 ping -c 1 -W 1 "$HOST" 2> /dev/null); then
-	if timeout 2 nmcli -t -f DEVICE,STATE device 2>/dev/null | grep "^wlan0:connected$" > /dev/null; then
+	if [ -n "$(ip -4 route show default)" ]; then
 		echo "Some"
 	else
 		echo "None"

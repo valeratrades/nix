@@ -212,10 +212,14 @@
 
 ; Network
 (defpoll ping_poll :interval "30s" "./modules/ping.sh")
+(defpoll uplink_poll :initial '{"icon": "", "name": "", "warn": false}' :interval "10s" "./modules/uplink.sh")
 (defwidget ping []
 	(box
-		:class {ping_poll > 150 || ping_poll == "None" ? "warn" : ""}
-		" ${ping_poll == "None" ? "No WiFi" : ping_poll == "Some" ? "Some WiFi" : "${ping_poll}ms"}")) 
+		:space-evenly false
+		(box :class {uplink_poll.warn ? "warn" : ""} " ${uplink_poll.icon}${uplink_poll.name != "" ? " ${uplink_poll.name}" : ""}")
+		(box
+			:class {ping_poll > 150 || ping_poll == "None" ? "warn" : ""}
+			" ${ping_poll == "None" ? "No WiFi" : ping_poll == "Some" ? "Some WiFi" : "${ping_poll}ms"}")))
 
 ;; Volume ;;
 (defpoll microphone_poll :initial "{}" :interval "750ms" "./modules/microphone.sh")
