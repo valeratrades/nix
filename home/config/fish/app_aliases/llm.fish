@@ -26,6 +26,7 @@ Ours:
   -c, --continue                        Same as -1
   -r, --resume [uuid]                   Resume that session, or pick one
   -m <model>                            Model
+  -e <level>                            Effort: low, medium, high, xhigh, max
   -[sof]                                Model letters, bundle with other short
                                         flags: s sonnet, o opus, f fable
   Projects in $utmost_importance_projects default to fable and refuse opus
@@ -111,6 +112,8 @@ Ours:
             set session_id $arg
         else if [ "$arg" = -m ]
             set expect_model 1
+        else if [ "$arg" = -e ]
+            set -a passthrough_args --effort
         else if string match -qr '^-[a-z]+$' -- $arg
             # bundled short flags: extract the model letters, pass the rest back to claude
             for pair in s:sonnet o:opus f:claude-fable-5-1
