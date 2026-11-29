@@ -29,7 +29,7 @@
 		(timer)
 		(obs)
 		(todo_timer)
-		(openvpn)
+		;;(openvpn)
 		(notifications)
 		(github)
 		(layout)

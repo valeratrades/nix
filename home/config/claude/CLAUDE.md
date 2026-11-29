@@ -249,3 +249,10 @@ I have a lib that automatically rewrites parts of the code according to my best 
 
 ### `new issues`
 if you opened a new issue, always `xdg-open` it. Nothing else is needed, - this will be enough for me to take notice of it (otherwise it's likely to slip my attention).
+
+NB: keep them concise. I will read issues myself normally. So we shouldn't add random thoughts there, - if you want to persist some context for your fella agent, put stuff in [tmp/] or a comment below it. Description must be concise, and cover the points that are critical in it. And well first phrase is the problem we're solving with it, cause I will have had forgotten the context by the time I read it.
+
+> do not use `- [ ]` at top level of an issue lightly, - our tooling will interpret this as intent to embed a new child issue.
+
+### releasing
+do not ask me for confirmation before releasing or merging. We have good tests in place and it's easy to revert later. You asking a question and waiting for me to click "yes" to merge just slows us down, because we're bottlenecked by the rate at which I can respond.
