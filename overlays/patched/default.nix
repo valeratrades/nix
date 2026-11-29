@@ -51,6 +51,7 @@ in
     # consumer there is the out-of-date warning. `dirr` deletes the .rc, which rebuilds via profile_rc_missing.
     # A failed load (e.g. v_flakes' generation guard) keeps no `watch_file` — not even the .rc — so the reload
     # touches .envrc, the one file direnv still watches, for open shells to pick the rebuilt cache up.
+    # Force has to rebuild on its own: `_nix_refresh_gcroots` touches the .rc on every load, so no watched file is ever newer.
     nix-direnv = base.nix-direnv.overrideAttrs (old: {
       # ahead of resholve, so commands introduced here get resolved too
       preFixup = ''
@@ -63,7 +64,8 @@ touch "$PWD/.envrc"' \
           --replace-fail 'if [[ $_nix_direnv_manual_reload -eq 1 && -z ''${_nix_direnv_force_reload-} ]]; then' 'if [[ $_nix_direnv_manual_reload -eq 1 && $profile_missing -eq 0 && $profile_rc_missing -eq 0 && -z ''${_nix_direnv_force_reload-} ]]; then' \
           --replace-fail 'if [[ $_nix_direnv_allow_fallback -eq 1 ]]; then' 'if [[ $_nix_direnv_allow_fallback -eq 1 && $profile_missing -eq 0 && $profile_rc_missing -eq 0 ]]; then' \
           --replace-fail '  _nix_direnv_watches watches' '  [[ $_nix_direnv_manual_reload -eq 1 && -z ''${_nix_direnv_force_reload-} ]] || _nix_direnv_watches watches' \
-          --replace-fail '  watch_file "''${files_to_watch[@]}"' '  [[ $_nix_direnv_manual_reload -eq 1 && -z ''${_nix_direnv_force_reload-} ]] || watch_file "''${files_to_watch[@]}"'
+          --replace-fail '  watch_file "''${files_to_watch[@]}"' '  [[ $_nix_direnv_manual_reload -eq 1 && -z ''${_nix_direnv_force_reload-} ]] || watch_file "''${files_to_watch[@]}"' \
+          --replace-fail '|| ''${#newer_files[@]} -gt 0 ]]; then' '|| ''${#newer_files[@]} -gt 0 || -n ''${_nix_direnv_force_reload-} ]]; then'
       '' + old.preFixup;
     });
 

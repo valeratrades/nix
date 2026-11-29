@@ -102,9 +102,9 @@ def devshell_env(root: Path, req_id) -> dict:
 	proc = subprocess.run(["direnv", "exec", str(root), "env", "-0"],
 		capture_output=True, text=True)
 	if proc.returncode != 0:
-		die(req_id,
-			f"no devshell rust on PATH and direnv could not load {root}: "
-			f"{proc.stderr.strip().splitlines()[-1] if proc.stderr.strip() else 'no output'}")
+		# direnv's own last line is only "direnv: error exit status 1"; the reason is in the lines above it
+		reason = [l for l in re.sub(r"\x1b\[[0-9;]*m", "", proc.stderr).splitlines() if l.strip() and not l.startswith("direnv: ")]
+		die(req_id, f"no devshell rust on PATH and direnv could not load {root}: {' '.join(reason) or proc.stderr.strip() or 'no output'}")
 	return dict(entry.split("=", 1) for entry in proc.stdout.split("\0") if "=" in entry)
 
 
