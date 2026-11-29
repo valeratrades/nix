@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Prints the unread GitHub notification count. Issue/PR threads whose activity since our last read is all by us or any bot get marked done, as do releases of our own repos.
+# Prints the unread GitHub notification count. Issue/PR threads whose activity since our last read is all by us or any bot get marked done, as do releases of repos we can push to.
 set -uo pipefail
 
 state="${XDG_STATE_HOME:-$HOME/.local/state}/eww/github_watermark"
@@ -26,17 +26,19 @@ only_ours() {
 removed=0
 complete=1
 while IFS=$'\t' read -r id type url last_read; do
-	if [ "$type" != Release ]; then
+	if [ "$type" = Release ]; then
+		verdict=$(timeout 10 gh api "${url%/releases/*}" -q .permissions.push) || { complete=0; continue; }
+	else
 		verdict=$(only_ours "$url" "$last_read") || { complete=0; continue; }
-		[ "$verdict" = true ] || continue
 	fi
+	[ "$verdict" = true ] || continue
 	if gh api -X DELETE "notifications/threads/$id" >/dev/null; then
 		removed=$((removed + 1))
 	else
 		complete=0
 	fi
 done < <(jq -r --arg w "$watermark" '.[]
-	| select(.updated_at > $w and (.subject.type == "Issue" or .subject.type == "PullRequest" or (.subject.type == "Release" and .repository.owner.login == "valeratrades")))
+	| select(.updated_at > $w and (.subject.type == "Issue" or .subject.type == "PullRequest" or .subject.type == "Release"))
 	| [.id, .subject.type, .subject.url, (.last_read_at // "")] | @tsv' <<<"$notifications")
 
 if [ "$complete" = 1 ] && [ "$(jq length <<<"$notifications")" -gt 0 ]; then # a failed check gets retried next poll
