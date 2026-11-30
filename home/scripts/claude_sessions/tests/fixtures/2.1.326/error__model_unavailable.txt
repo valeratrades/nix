@@ -1,0 +1,62 @@
+  - Jane Street’s Andrew Hunter describes bursts where processing takes 1 µs per message against an 800 ns budget: the queue grows and creates latency
+    tails. Their concern is sometimes making each small operation faster enough to avoid falling behind—not merely shortening an isolated response.                                                                                           ✕
+  - Stat Arb supports separating expensive curve fitting from between-fit updates. The accessible material does not establish how many contracts are
+    repriced per underlying tick.
+  - Their Rust Newton discussion concerns solver runtime variability, not a measured full quoting pipeline.
+
+  With fixed per-contract cost (c), an idealized, evenly sharded pricing stage takes roughly (\lceil N/P\rceil c). P is allocated physical cores, not
+  contracts or SMT threads. Our machine has 16 physical cores; that does not mean all 16 are available for pricing.
+
+  For illustration only: 1,000 affected contracts on four dedicated cores, using our scalar costs, gives about 21.5 µs versus 0.65 µs of idealized
+  pricing time. Those are arithmetic projections, not measured batch latencies; heterogeneous inputs, SIMD, cache traffic, communication and serial
+  risk work can change them substantially.
+
+  The opening should therefore demonstrate a stated workload on a fixed core budget, its error, and its burst headroom. The current single-option
+  benchmark is supporting evidence, not yet that demonstration.
+
+  Sources: Jane Street: Performance Engineering on Hard Mode, 35:33–37:31 (https://signalsandthreads.com/performance-engineering-on-hard-mode/) · Stat
+  Arb’s live quoter (https://www.algos.org/p/live-options-market-making-quoter) · Rust/Newton thread
+  (https://threadreaderapp.com/thread/1756371378784133333.html)
+
+  Not established: a typical per-event contract count or measured multicore speedup. I haven’t changed the document during this investigation.
+
+✻ Sautéed for 3m 29s · done 11:32
+
+※ recap: We’re improving full.typ’s motivation, now checking whether repricing savings matter across many options on limited cores. The diagrams and
+  initial benchmark are merged; next is measuring a multi-option workload with a fixed core budget to ground the opening’s speed claims. (turn off
+  recaps in /config)
+
+❯ oh hell yeah, so in the world of well impmlemented models, we keep track of best precision we can get in the background, and during bursts when we
+  need a quote asap we use the values acquired by more precise methods, and make next step(s) using our faster but less precise algorithm, and thus                                    No changes this session
+  escaping accumulation of the error, as it would only trail since the last well-calculated point. Am I understanding it correctly?
+
+● Yes—accurate background calculations refresh the price and Greeks at an anchor; fast updates approximate from that anchor until the next refresh, so
+  error is limited by movement since the anchor rather than accumulating indefinitely, provided we enforce an error budget and don’t let the anchor
+  become stale.
+
+✻ Worked for 11s · done 11:44
+
+❯ ok, does full.typ imply/show this now?
+  And also do we have a skeleton for this in [src_rs/]? // don't implement yet, - ARCHITECTURE.md is enough, - we should just follow quantarb's
+  blueprint layout, and ensure that this model (of actively choosing the speed vs quality trade-off we're making at each new step, and then
+  calculating the precise value for latest in background so we have precise values when markets calm down) is used
+
+● I’ll check what full.typ actually shows and whether src_rs/ has a skeleton, then document the anchored fast-path/background-refresh model in
+  docs/ARCHITECTURE.md without implementing it.
+
+  Ran 1 shell command
+
+  Ran 1 shell command
+  ⎿  Interrupted · What should Claude do instead?
+
+❯ continue
+  ⎿  16 skills available
+
+● There's an issue with the selected model (sub-astra). It may not exist or you may not have access to it. Run /model to pick a different
+  model.
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+❯ 
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+  ⏵⏵ bypass permissions on (shift+tab to cycle) · ctrl+t to show tasks · ← 1 agent

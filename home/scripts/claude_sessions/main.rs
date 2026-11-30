@@ -1982,7 +1982,8 @@ fn classify_activity(
     // API errors render as Claude Code's own chrome, under either of two glyphs:
     // "⎿" when a tool result carried the failure ("⎿  API Error: 529
     // Overloaded."), "●" when the turn itself died on it ("● API Error: Unable
-    // to connect to API (ESERVFAIL)"). Unlike usage-limit wedges, these abort the
+    // to connect to API (ESERVFAIL)", or "● There's an issue with the selected model
+    // (…)" when the model itself is refused). Unlike usage-limit wedges, these abort the
     // turn and DROP BACK to a live prompt — so this MUST be checked before the
     // prompt-line gate below, which would otherwise mis-read the idle "❯ " as
     // Finished and bury the failure.
@@ -1996,7 +1997,7 @@ fn classify_activity(
     //      whitespace between them. Quoted narration nests a second glyph
     //      ("⎿  ⎿  API Error:") or wraps it in prose, so "API Error:" is not the
     //      row's own first token and the anchored match rejects it.
-    let api_error_pattern = Regex::new(r"(?m)^\s*[⎿●]\s+API Error:").unwrap();
+    let api_error_pattern = Regex::new(r"(?m)^\s*[⎿●]\s+(API Error:|There's an issue with the selected model)").unwrap();
     if api_error_pattern.is_match(&last_portion) {
         return ActivityResult { state: ClaudeState::Error, draft_content: None, plan_mode };
     }
