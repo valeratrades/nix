@@ -95,3 +95,9 @@ Do 1 now (it is small, in v_flakes). Then do 2, the weekly synchronized `cargo u
 - The simulation uses the lockfiles' dependency lists, which include optional deps and so overstate the closures. It treats every active repo as equally weighted.
 - `args` mixes features, flags and `-C metadata`, so the version and feature shares inside "args+externs" are not separated. Turning on `explain_miss` would separate them.
 - The scratchpad scripts (spread.py, miss.py, sim.py) are in the session scratchpad and are not saved.
+
+### Splitter: cargo-lints only inside v_flakes shells (fixed 2026-11-30, 29f1b63b)
+v_flakes shells export `CARGO_UNSTABLE_CARGO_LINTS=true` → cargo adds `--force-warn=unused_crate_dependencies` + `unused-externs-silent` to every rustc → kache `diagnostics`/`outcome_lints` key fields differ from builds outside a shell (e.g. site_conductor's `target/outside-shell`). Output bytes identical (shows as `dup`). Fix: `[unstable] cargo-lints = true` in home-manager's ~/.cargo/config.toml; verified itoa outside-shell key == in-shell key.
+
+### Splitter: cargo outside the devshell (blocked 2026-11-30, v_flakes 1.6.292)
+Bare `cargo` from agents (site_conductor kept it apart in `target/outside-shell`, 47 GB) built with rustup's rustc and no shell env. v_flakes now writes a refusing `rustc-wrapper` into `.cargo/local.toml` and exports the real one as `RUSTC_WRAPPER`; lspmux forwards `RUSTC_WRAPPER`, rust-analyzer builds in `<target>/rust-analyzer` (ra-shared sets `cargo.targetDir`). ~/nix scripts run with `RUSTC_WRAPPER=""`, unaffected.
