@@ -137,6 +137,10 @@ def main() -> int:
 	msg["params"]["rootPath"] = str(root)
 	msg["params"]["rootUri"] = uri
 	msg["params"]["workspaceFolders"] = [{"uri": uri, "name": root.name}]
+	# <target>/rust-analyzer: in target/ itself, flycheck would hold the shell's build lock and refingerprint its units without the shell's RUSTC_WORKSPACE_WRAPPER
+	opts = msg["params"].get("initializationOptions") or {}
+	opts.setdefault("cargo", {})["targetDir"] = True
+	msg["params"]["initializationOptions"] = opts
 
 	if not shutil.which("lspmux"):
 		die(req_id, "no lspmux on PATH; run `home-manager switch` from ~/nix to install it")
