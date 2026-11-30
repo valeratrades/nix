@@ -97,7 +97,7 @@ struct Args {
     replay_within: v_utils::Timeframe,
 }
 
-/// `tmux_sessions.tsv`: `session_name\tsession_path` per tmux session; `claude_restore.tsv`: `session_name\tcwd\tsession_id\tlauncher\tdraft\trewind` per live tmux-hosted claude, `launcher` being the llm.fish function that started it (`cl`/`clm`/`clc`), `draft` being its unsubmitted input and `rewind` the prompt it sits rewound to, both with `\\`, `\n`, `\t` escaped.
+/// `tmux_sessions.tsv`: `session_name\tsession_path` per tmux session; `claude_restore.tsv`: `session_name\tcwd\tsession_id\tlauncher\tdraft\trewind` per live tmux-hosted claude (`session_id` empty for one never prompted), `launcher` being the llm.fish function that started it (`cl`/`clm`/`clc`), `draft` being its unsubmitted input and `rewind` the prompt it sits rewound to, both with `\\`, `\n`, `\t` escaped.
 /// Both consumed by fish's `restore_sessions` on boot.
 fn main() -> miette::Result<()> {
     let args = Args::parse();
@@ -174,6 +174,8 @@ fn main() -> miette::Result<()> {
             Err(e) => return Err(Error::new_read(cwd.into(), e).into()),
         };
         let id = j["sessionId"].as_str().unwrap_or_else(|| panic!("{}: no sessionId", f.display()));
+        let transcript = config_dir.join("projects").join(&slug).join(format!("{id}.jsonl"));
+        let id = if transcript.exists() { id } else { "" }; // claude writes it on the first prompt; before that `--resume` finds nothing
         let environ_path = PathBuf::from(format!("/proc/{pid}/environ"));
         let environ = std::fs::read(&environ_path).map_err(|e| Error::new_read(environ_path, e))?;
         let env = |k: &str| environ.split(|&b| b == 0).find_map(|kv| kv.strip_prefix(format!("{k}=").as_bytes())).map(|v| String::from_utf8_lossy(v).into_owned());
@@ -190,7 +192,7 @@ fn main() -> miette::Result<()> {
         let rows: Vec<&str> = screen.lines().map(|r| r.trim_end_matches(' ')).collect();
         let (draft, rewind) = match (1..rows.len()).rev().find(|&i| border(rows[i - 1]) && rows[i].starts_with("❯\u{a0}")) {
             Some(top) => {
-                let rewind = match rewind(&rows, top, &config_dir.join("projects").join(slug).join(format!("{id}.jsonl")))? {
+                let rewind = match rewind(&rows, top, &transcript)? {
                     Rewind::AtEnd => String::new(),
                     Rewind::To(p) => p,
                     Rewind::Unknown(why) => {

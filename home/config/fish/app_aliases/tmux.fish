@@ -231,13 +231,13 @@ function restore_sessions
 	set -l pending # pane, escaped draft, escaped rewind target, resume mode (`continue`/`replay`/empty); replayed once the claude there is up
 	set -l typed # ids whose `<launcher> --resume` was typed; the pane's shell runs it only once its direnv load finishes
 	while read -l --delimiter \t session cwd id launcher draft rewind
-		if not string match -qr '^[0-9a-f-]{36}$' -- "$id"; or not contains -- "$launcher" cl clm clc
+		if not string match -qr '^([0-9a-f-]{36})?$' -- "$id"; or not contains -- "$launcher" cl clm clc
 			echo "restore_sessions: malformed line in $f: '$session	$cwd	$id	$launcher	$draft	$rewind' (want '<session_name>	<cwd>	<session_id>	<cl|clm|clc>	<draft>	<rewind>')" >&2
 			set failed 1
 			continue
 		end
 		set -l resume
-		if set -q _flag_resume; and test -z "$rewind" # a rewound claude sat idle
+		if set -q _flag_resume; and test -z "$rewind"; and test -n "$id" # a rewound claude sat idle
 			set -l verdict (save_sessions --interrupted $id $within)
 			if test $status != 0
 				echo "restore_sessions: $id — could not tell whether its turn was cut off, not resumed" >&2
@@ -266,7 +266,8 @@ function restore_sessions
 			set failed 1
 			continue
 		end
-		set -l cmd "cd "(string escape -- $cwd)"; and $launcher --resume $id"
+		set -l cmd "cd "(string escape -- $cwd)"; and $launcher"
+		test -n "$id"; and set cmd "$cmd --resume $id" # empty: never prompted, so a fresh one
 
 		if set -q _flag_dry_run
 			echo "restore_sessions: would run in $session: $cmd"
@@ -298,7 +299,7 @@ function restore_sessions
 			continue
 		end
 		set done (math $done + 1)
-		set -a typed $id
+		test -n "$id"; and set -a typed $id
 		echo "restore_sessions: $session ← $id ($cwd)"
 		test -n "$draft$rewind$resume"; and set -a pending $target "$draft" "$rewind" "$resume"
 	end <$f
