@@ -755,6 +755,7 @@
         };
         cargo-new = { vcs = "none"; };
         build.rustc-wrapper = "kache";
+        unstable.cargo-lints = true; # v_flakes shells set it; without it here, every crate built outside one gets another kache key
         # No `rustflags` here: v_flakes writes them as a string, and cargo errors on a key that is a string in one config file and an array in another.
         target."x86_64-unknown-linux-gnu".linker = "clang";
       });
