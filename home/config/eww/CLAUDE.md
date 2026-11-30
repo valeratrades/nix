@@ -1,0 +1,1 @@
+do not add spaces around the values. No " <value>" no "<value> " ever. Components never own padding around themselves. Padding within is admissible if necessary eg "<icon> <value>", but never padding outside of the text we own.

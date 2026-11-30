@@ -8,6 +8,7 @@
   # and cannot read nix, so `clc` picks the port up from here.
   environment.sessionVariables.LITELLM_PORT = toString myvars.ports.litellm;
   environment.sessionVariables.LITELLM_MIXED_PORT = toString myvars.ports.litellmMixed;
+  environment.sessionVariables.LITELLM_DANGEROUSLY_PERMIT_WEAK_OR_UNSET_MASTER_KEY = toString true;
   environment.sessionVariables.CHROME_DEBUG_PORT = toString myvars.ports.chromeDebug;
 
   # typst parses every system font on each start, no cache: ~0.85s for google-fonts + nerd-fonts alone.
