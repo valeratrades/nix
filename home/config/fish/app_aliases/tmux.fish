@@ -229,10 +229,10 @@ function restore_sessions
 
 	set -l done 0
 	set -l pending # pane, escaped draft, escaped rewind target, resume mode (`continue`/`replay`/empty); replayed once the claude there is up
-	set -l typed # ids whose `cl --resume` was typed; the pane's shell runs it only once its direnv load finishes
-	while read -l --delimiter \t session cwd id draft rewind
-		if not string match -qr '^[0-9a-f-]{36}$' -- "$id"
-			echo "restore_sessions: malformed line in $f: '$session	$cwd	$id	$draft	$rewind' (want '<session_name>	<cwd>	<session_id>	<draft>	<rewind>')" >&2
+	set -l typed # ids whose `<launcher> --resume` was typed; the pane's shell runs it only once its direnv load finishes
+	while read -l --delimiter \t session cwd id launcher draft rewind
+		if not string match -qr '^[0-9a-f-]{36}$' -- "$id"; or not contains -- "$launcher" cl clm clc
+			echo "restore_sessions: malformed line in $f: '$session	$cwd	$id	$launcher	$draft	$rewind' (want '<session_name>	<cwd>	<session_id>	<cl|clm|clc>	<draft>	<rewind>')" >&2
 			set failed 1
 			continue
 		end
@@ -266,7 +266,7 @@ function restore_sessions
 			set failed 1
 			continue
 		end
-		set -l cmd "cd "(string escape -- $cwd)"; and cl --resume $id"
+		set -l cmd "cd "(string escape -- $cwd)"; and $launcher --resume $id"
 
 		if set -q _flag_dry_run
 			echo "restore_sessions: would run in $session: $cmd"

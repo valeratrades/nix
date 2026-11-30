@@ -97,7 +97,7 @@ struct Args {
     replay_within: v_utils::Timeframe,
 }
 
-/// `tmux_sessions.tsv`: `session_name\tsession_path` per tmux session; `claude_restore.tsv`: `session_name\tcwd\tsession_id\tdraft\trewind` per live tmux-hosted claude, `draft` being its unsubmitted input and `rewind` the prompt it sits rewound to, both with `\\`, `\n`, `\t` escaped.
+/// `tmux_sessions.tsv`: `session_name\tsession_path` per tmux session; `claude_restore.tsv`: `session_name\tcwd\tsession_id\tlauncher\tdraft\trewind` per live tmux-hosted claude, `launcher` being the llm.fish function that started it (`cl`/`clm`/`clc`), `draft` being its unsubmitted input and `rewind` the prompt it sits rewound to, both with `\\`, `\n`, `\t` escaped.
 /// Both consumed by fish's `restore_sessions` on boot.
 fn main() -> miette::Result<()> {
     let args = Args::parse();
@@ -174,6 +174,18 @@ fn main() -> miette::Result<()> {
             Err(e) => return Err(Error::new_read(cwd.into(), e).into()),
         };
         let id = j["sessionId"].as_str().unwrap_or_else(|| panic!("{}: no sessionId", f.display()));
+        let environ_path = PathBuf::from(format!("/proc/{pid}/environ"));
+        let environ = std::fs::read(&environ_path).map_err(|e| Error::new_read(environ_path, e))?;
+        let env = |k: &str| environ.split(|&b| b == 0).find_map(|kv| kv.strip_prefix(format!("{k}=").as_bytes())).map(|v| String::from_utf8_lossy(v).into_owned());
+        let launcher = match env("ANTHROPIC_BASE_URL") {
+            None => "cl",
+            Some(url) if Some(&url) == env("LITELLM_MIXED_PORT").map(|p| format!("http://127.0.0.1:{p}")).as_ref() => "clm",
+            Some(url) if Some(&url) == env("LITELLM_PORT").map(|p| format!("http://127.0.0.1:{p}")).as_ref() => "clc",
+            Some(url) => {
+                println!("- WARN {session_name} ({pane_id}): ANTHROPIC_BASE_URL={url} matches no launcher, so it is not recorded");
+                continue; // resuming it under the wrong backend would be worse than not at all
+            }
+        };
         let screen = run(Command::new("tmux").args(["capture-pane", "-p", "-t", pane_id]))?;
         let rows: Vec<&str> = screen.lines().map(|r| r.trim_end_matches(' ')).collect();
         let (draft, rewind) = match (1..rows.len()).rev().find(|&i| border(rows[i - 1]) && rows[i].starts_with("❯\u{a0}")) {
@@ -198,7 +210,7 @@ fn main() -> miette::Result<()> {
             }
         };
         let esc = |s: String| s.replace('\\', "\\\\").replace('\n', "\\n").replace('\t', "\\t");
-        entries.push(((session_name, *position), format!("{session_name}\t{cwd}\t{id}\t{}\t{}\n", esc(draft), esc(rewind))));
+        entries.push(((session_name, *position), format!("{session_name}\t{cwd}\t{id}\t{launcher}\t{}\t{}\n", esc(draft), esc(rewind))));
     }
     entries.sort();
     let content: String = entries.into_iter().map(|(_, line)| line).collect();
