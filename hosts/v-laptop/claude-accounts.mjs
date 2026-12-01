@@ -31,7 +31,7 @@ export async function options() {
 	const ahead = AUTO.includes(me.email) && !fs.existsSync(AUTO_OFF) ? AUTO.slice(AUTO.indexOf(me.email) + 1) : [];
 	return [...ahead.flatMap((e) => others.filter((a) => a.email === e)), ...others.filter((a) => !ahead.includes(a.email))]
 		.map((a) => ({ label: `Switch all to ${a.label}`, value: `acct:${a.name}`, disabled: a.disabled, auto: ahead.includes(a.email) }))
-		.concat(AUTO.filter((e) => !all.some((a) => a.email === e)).map((e) => ({ label: `${e}: not logged in here`, value: `acct:!${e}`, disabled: true })));
+		.concat(AUTO.filter((e) => !all.some((a) => a.email === e)).map((e) => ({ label: `Log in as ${e}`, value: `acct:!${e}` })));
 }
 
 let queue = Promise.resolve();
@@ -78,6 +78,16 @@ export function watch() {
 // what /login does after its OAuth step, with the step replaced by moving every claude onto another account;
 // `ctx.alone`: only this claude and new ones, keeping the others' prompt caches
 export async function switchTo(name, ctx, done) {
+	if (name.startsWith("!")) {
+		const names = fs.readdirSync(root).filter((n) => /^\d+$/.test(n));
+		const empty = names.find((n) => !fs.existsSync(path.join(root, n, ".credentials.json")));
+		const dir = path.join(root, empty ?? String(Math.max(0, ...names.map(Number)) + 1));
+		fs.mkdirSync(dir, { recursive: true });
+		const { DI } = await load();
+		process.env[KEY] = dir;
+		DI();
+		return done(`This claude is on empty account ${path.basename(dir)}; /login as ${name.slice(1)}`, { display: "system" });
+	}
 	const { alone } = ctx;
 	if (typeof ctx.setAppState !== "function") throw Error("menu context carries no setAppState");
 	ctx.cancelRateLimitAutoQueueContinue?.();
