@@ -4,8 +4,9 @@
 # OpenAI model from a Claude session is to put both providers behind one proxy. The three
 # ANTHROPIC_DEFAULT_*_MODEL variables pick the *defaults*; every group below is also reachable
 # directly as `clm -m <group>`, which is the point of registering more than three.
-# The consequence is unavoidable and not free: Anthropic models authenticate with
-# ANTHROPIC_API_KEY here, so a session on one bills API credits rather than the Max subscription.
+# Anthropic groups carry no api_key: litellm forwards the client's `Authorization: Bearer sk-ant-oat…`
+# (Claude Code's own login) upstream, so they bill the Max subscription. It only forwards it when the
+# caller authenticated to the proxy by another header, hence `clm`'s x-litellm-api-key.
 #
 # OpenAI groups name both the billing source and model: `token-*` bills OPENAI_API_KEY; `sub-*`
 # bills the ChatGPT subscription through Codex OAuth. Both lists are enumerated from their model
@@ -31,29 +32,24 @@ model_list:
   - model_name: opus
     litellm_params:
       model: anthropic/claude-opus-5-5
-      api_key: os.environ/ANTHROPIC_API_KEY
 
   - model_name: sonnet
     litellm_params:
       model: anthropic/claude-sonnet-5-5
-      api_key: os.environ/ANTHROPIC_API_KEY
 
   - model_name: fable
     litellm_params:
       model: anthropic/claude-fable-5-1
-      api_key: os.environ/ANTHROPIC_API_KEY
 
   # `cl -f` passes `--model claude-fable-5-1` verbatim, so the raw id has to resolve too or the
   # utmost_importance_projects guard in llm.fish 400s under `clm`.
   - model_name: claude-fable-5-1
     litellm_params:
       model: anthropic/claude-fable-5-1
-      api_key: os.environ/ANTHROPIC_API_KEY
 
   - model_name: haiku
     litellm_params:
       model: anthropic/claude-haiku-5-5
-      api_key: os.environ/ANTHROPIC_API_KEY
 
   # -- OpenAI, per-token ----------------------------------------------------------------------
   - model_name: token-sol

@@ -65,7 +65,7 @@ Claude Code config lives in [home/config/claude/](home/config/claude/), symlinke
 
 ### Other providers: `clm`
 `clm` runs Claude Code through a local litellm ([mixed.yaml](home/config/litellm/mixed.yaml)), so any model there is one `-m` away, and sessions resume across `cl`/`clm` (`-1`).
-- `opus` `sonnet` `fable` `haiku`: Anthropic, billed to `ANTHROPIC_API_KEY` (not the Max subscription)
+- `opus` `sonnet` `fable` `haiku`: Anthropic, billed to the Max subscription (Claude Code's login token, forwarded by litellm)
 - `sub-{sol,terra,luna,astra}`: OpenAI on the ChatGPT subscription (login in `~/.local/state/litellm/chatgpt`)
 - `token-{sol,terra,luna,astra,pro}`: OpenAI on `OPENAI_API_KEY`; `-s`/`-t`/`-l` pick these
 

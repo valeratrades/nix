@@ -249,7 +249,7 @@ end
 function clm
     # for `CLaude Mixed` -- Claude and OpenAI models behind one proxy, each picked with `-m <group>`.
     # Claude Code resolves one ANTHROPIC_BASE_URL per process, so both providers have to sit behind
-    # one litellm. The cost: Opus authenticates by API key here, off the Max subscription.
+    # one litellm.
     # Own port and own config, so `clc` and openclaw keep their proxy to themselves.
     # Both ports are chosen in vars/ports.nix, exported by os/nixos/desktop/environment.nix.
     if not set -q LITELLM_MIXED_PORT
@@ -259,7 +259,9 @@ function clm
     set -l health "http://127.0.0.1:$LITELLM_MIXED_PORT/health/liveliness"
     if not curl -sf -m 2 $health >/dev/null 2>&1
         # chatgpt/ groups' OAuth tokens; litellm's default dir is ~/.config/litellm, which is this repo
-        CHATGPT_TOKEN_DIR=$HOME/.local/state/litellm/chatgpt litellm --config $NIXOS_CONFIG/home/config/litellm/mixed.yaml --port $LITELLM_MIXED_PORT >/tmp/litellm-mixed.log 2>&1 &
+        #CHATGPT_TOKEN_DIR=$HOME/.local/state/litellm/chatgpt litellm --config $NIXOS_CONFIG/home/config/litellm/mixed.yaml --port $LITELLM_MIXED_PORT >/tmp/litellm-mixed.log 2>&1 &
+				#TEST: \
+				LITELLM_DANGEROUSLY_PERMIT_WEAK_OR_UNSET_MASTER_KEY=true CHATGPT_TOKEN_DIR=$HOME/.local/state/litellm/chatgpt litellm --host 127.0.0.1 --config $NIXOS_CONFIG/home/config/litellm/mixed.yaml --port $LITELLM_MIXED_PORT >/tmp/litellm-mixed.log 2>&1 &
         disown
         for i in (seq 40)
             curl -sf -m 1 $health >/dev/null 2>&1; and break
@@ -273,7 +275,7 @@ function clm
 
     # tiers point at mixed.yaml's own Claude groups; Claude Code's built-in ids aren't registered there
     set -lx ANTHROPIC_BASE_URL "http://127.0.0.1:$LITELLM_MIXED_PORT"
-    set -lx ANTHROPIC_AUTH_TOKEN 'local'
+    set -lx ANTHROPIC_CUSTOM_HEADERS 'x-litellm-api-key: local' # keeps `Authorization` free for the subscription token; see mixed.yaml
     set -lx ANTHROPIC_MODEL 'opus'
     set -lx ANTHROPIC_DEFAULT_OPUS_MODEL 'opus'
     set -lx ANTHROPIC_DEFAULT_SONNET_MODEL 'sonnet'
