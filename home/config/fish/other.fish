@@ -199,6 +199,15 @@ function age_key
 end
 
 function sway_mv; $NIXOS_CONFIG/home/config/sway/sway_mv.sh $argv; end
+# closes the focused top-level tab, else everything tiled on the workspace
+function sway_close
+	for id in (swaymsg -t get_tree | jq '
+		def tiling_focus: [.focus[] as $f | .nodes[] | select(.id == $f)][0];
+		first(.. | objects | select(.type == "workspace" and any(..; .focused? == true)))
+		| (if .layout == "tabbed" then . else tiling_focus | select(.layout == "tabbed") end | tiling_focus | .id) // .nodes[].id')
+		swaymsg "[con_id=$id] kill" >/dev/null
+	end
+end
 function sway_rect
 	if string match -qr '^[0-9]+$' $argv[1]
 		swaymsg -t get_tree | jq '.. | select(.pid?=='$argv[1]') | .rect'
