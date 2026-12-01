@@ -285,7 +285,7 @@
     # which exist in the daemon's login env, so the client's env has to come along. Cost:
     # these are part of the instance key, so clients whose values drifted apart (different
     # direnv evaluation) split into separate instances rather than sharing.
-    pass_environment = ["PATH", "PKG_CONFIG_PATH", "RUSTC_WRAPPER"] # v_flakes refuses cargo without the shell's RUSTC_WRAPPER
+    pass_environment = ["PATH", "PKG_CONFIG_PATH", "RUSTC_WRAPPER", "RUSTC_WORKSPACE_WRAPPER"] # v_flakes refuses cargo without the shell's RUSTC_WRAPPER; the workspace one keeps RA's kache keys equal to the shell's
     instance_timeout = 3600
   '';
 
