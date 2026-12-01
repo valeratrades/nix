@@ -168,7 +168,7 @@ vim.g.vimtex_complete_ignore_case = 1
 vim.g.vimtex_complete_smart_case = 1
 --
 
--- 3-way merge on FileChangedShell never reloads, so nvim's read-mtime stays stale and plain :w would prompt (W10)
+-- 3-way merge on FileChangedShell never reloads, so nvim's read-mtime stays stale and plain :w would prompt (W10); checktime first, or `!` clobbers external edits not yet merged
 for _, c in ipairs({ 'w', 'wa', 'wq', 'wqa', 'x', 'xa' }) do
-	vim.cmd(("cnoreabbrev <expr> %s getcmdtype() ==# ':' && getcmdline() ==# '%s' ? '%s!' : '%s'"):format(c, c, c, c))
+	vim.cmd(("cnoreabbrev <expr> %s getcmdtype() ==# ':' && getcmdline() ==# '%s' ? 'checktime \\| %s!' : '%s'"):format(c, c, c, c))
 end

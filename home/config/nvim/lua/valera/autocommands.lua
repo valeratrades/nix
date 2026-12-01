@@ -338,4 +338,11 @@ do
 		end,
 		desc = "3-way merge external changes with unsaved buffer edits",
 	})
+
+	vim.api.nvim_create_autocmd({ "CursorHold", "CursorHoldI", "FocusGained" }, {
+		callback = function()
+			if vim.fn.getcmdwintype() == "" then vim.cmd.checktime() end -- E11 in cmdwin
+		end,
+		desc = "Pick up external changes without waiting for a focus change",
+	})
 end
