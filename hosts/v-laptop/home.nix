@@ -331,8 +331,9 @@ in {
     };
     Service = {
       Type = "simple";
+      Environment = [ "LITELLM_DANGEROUSLY_PERMIT_WEAK_OR_UNSET_MASTER_KEY=true" ]; # sessionVariables don't reach user units; no master key, so loopback-only below
       LoadCredential = [ "openai_key:${config.sops.secrets."ai/env/OPENAI_API_KEY".path}" ];
-      ExecStart = "/bin/sh -c 'OPENAI_API_KEY=\"$(cat %d/openai_key)\" ${lib.getExe pkgs.litellm} --config ${config.home.homeDirectory}/.config/litellm/openai.yaml --port ${toString myvars.ports.litellm}'";
+      ExecStart = "/bin/sh -c 'OPENAI_API_KEY=\"$(cat %d/openai_key)\" ${lib.getExe pkgs.litellm} --host 127.0.0.1 --config ${config.home.homeDirectory}/.config/litellm/openai.yaml --port ${toString myvars.ports.litellm}'";
       Restart = "on-failure";
       RestartSec = 5;
     };
