@@ -20,12 +20,12 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use tokio::process::Command;
 use tokio::signal;
 
-#[path = "timer.rs"]
-pub mod timer; // pub so its `main` isn't dead code here
 #[path = "shared/keys.rs"]
 mod keys;
 #[path = "shared/mpris.rs"]
 mod mpris;
+#[path = "timer.rs"]
+pub mod timer; // pub so its `main` isn't dead code here
 
 #[derive(Parser, Debug)]
 #[command(name = "ambiance")]
@@ -39,7 +39,12 @@ struct Args {
     timer: Option<Option<timer::Countdown>>,
 
     /// Run alongside the previous `timer`'s countdown; same as `timer --continue`
-    #[arg(short = 'c', long = "continue", global = true, conflicts_with = "timer")]
+    #[arg(
+        short = 'c',
+        long = "continue",
+        global = true,
+        conflicts_with = "timer"
+    )]
     cont: bool,
 }
 
@@ -202,7 +207,10 @@ impl Sinks {
                 .args(["--id", id, if paused { "--mute" } else { "--unmute" }])
                 .status()
                 .expect("failed to run pulsemixer");
-            assert!(status.success(), "pulsemixer mute toggle failed for sink input {id}");
+            assert!(
+                status.success(),
+                "pulsemixer mute toggle failed for sink input {id}"
+            );
         }
     }
 }
@@ -240,13 +248,18 @@ async fn balance_volumes() -> Sinks {
         };
 
         let mpv_volume = (BBEATS_VOLUME as f64 * RATIO).round() as u32;
-        println!("Setting bbeats to {BBEATS_VOLUME}%, exam ambiance to {mpv_volume}% (of the sink volume)");
+        println!(
+            "Setting bbeats to {BBEATS_VOLUME}%, exam ambiance to {mpv_volume}% (of the sink volume)"
+        );
         for (id, volume) in [(&bbeats_id, BBEATS_VOLUME), (&mpv_id, mpv_volume)] {
             let status = std::process::Command::new("pulsemixer")
                 .args(["--id", id, "--set-volume", &volume.to_string()])
                 .status()
                 .expect("failed to run pulsemixer");
-            assert!(status.success(), "pulsemixer --set-volume failed for sink input {id}");
+            assert!(
+                status.success(),
+                "pulsemixer --set-volume failed for sink input {id}"
+            );
         }
         let sinks = Sinks {
             mpv: mpv_id,
@@ -265,9 +278,16 @@ async fn setup_math(timer: Option<Option<timer::Countdown>>) {
         .env("EDITOR", "echo")
         .output()
         .expect("failed to run tedi sprints selected open");
-    assert!(selected.status.success(), "tedi sprints selected open failed: {}", String::from_utf8_lossy(&selected.stderr));
+    assert!(
+        selected.status.success(),
+        "tedi sprints selected open failed: {}",
+        String::from_utf8_lossy(&selected.stderr)
+    );
     let selected_out = String::from_utf8_lossy(&selected.stdout);
-    let selected_path = selected_out.lines().next().expect("open prints the issue path first");
+    let selected_path = selected_out
+        .lines()
+        .next()
+        .expect("open prints the issue path first");
     if !selected_path.to_lowercase().contains("math") {
         eprintln!("tedi selected issue is not a math one: {selected_path}");
         eprintln!("Select it with `tedi sprints select` before running ambiance math.");
@@ -339,15 +359,24 @@ async fn setup_math(timer: Option<Option<timer::Countdown>>) {
 
     println!("Ambiance running.");
     match timer {
-        Some(countdown) => timer::run(countdown, false, |paused| sinks.set_paused(paused)).expect("timer failed"), // returns on Ctrl-C
+        Some(countdown) => timer::run(countdown, None, false, |paused| sinks.set_paused(paused))
+            .expect("timer failed"), // returns on Ctrl-C
         None => {
             let (get, set) = (sinks.clone(), sinks.clone());
-            let mpris = mpris::serve("ambiance", move || get.paused(), move |paused| Ok(set.set_paused(paused))).expect("failed to serve MPRIS");
+            let mpris = mpris::serve(
+                "ambiance",
+                move || get.paused(),
+                move |paused| Ok(set.set_paused(paused)),
+            )
+            .expect("failed to serve MPRIS");
             match keys::Keys::grab().expect("failed to grab terminal") {
                 Some(keys) => {
                     let mut shown = false;
                     loop {
-                        match keys.next_within(std::time::Duration::from_millis(200)).expect("failed to read terminal") {
+                        match keys
+                            .next_within(std::time::Duration::from_millis(200))
+                            .expect("failed to read terminal")
+                        {
                             Some(keys::Key::TogglePause) => sinks.set_paused(!sinks.paused()),
                             Some(keys::Key::Quit) => break,
                             None => {}
@@ -355,7 +384,8 @@ async fn setup_math(timer: Option<Option<timer::Countdown>>) {
                         if sinks.paused() != shown {
                             shown = sinks.paused();
                             print!("\r\x1b[K{}", if shown { "[paused]" } else { "" });
-                            std::io::Write::flush(&mut std::io::stdout()).expect("stdout is the terminal");
+                            std::io::Write::flush(&mut std::io::stdout())
+                                .expect("stdout is the terminal");
                         }
                     }
                 }
@@ -434,7 +464,10 @@ async fn main() {
 
     match args.command {
         Commands::MathFirefox => {
-            assert!(args.timer.is_none(), "--timer is not supported for math-firefox");
+            assert!(
+                args.timer.is_none(),
+                "--timer is not supported for math-firefox"
+            );
             setup_math_firefox()
         }
         Commands::Math => setup_math(args.timer).await,
