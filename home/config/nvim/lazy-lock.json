@@ -60,7 +60,7 @@
   "nvim-treesitter-textobjects": { "branch": "main", "commit": "5c7b0263797dfd1bd6202f2b219f3b53a80b2187" },
   "nvim-ts-context-commentstring": { "branch": "main", "commit": "6141a40173c6efa98242dc951ed4b6f892c97027" },
   "nvim-web-devicons": { "branch": "master", "commit": "0dc0cfb0c6858041174a53c7aa4adaf65e994b3c" },
-  "oil.nvim": { "branch": "master", "commit": "d3733d933833a0e59b813ecec99341527adf0c28" },
+  "oil.nvim": { "branch": "master", "commit": "5d37b0323d3bc2dbfd26bb57519c0ba88557364f" },
   "panic": { "branch": "master", "commit": "a85e9073ba89576b1eba8d8f008a71eaba5e2cbc" },
   "peek.nvim": { "branch": "master", "commit": "5820d937d5414baea5f586dc2a3d912a74636e5b" },
   "persisted.nvim": { "branch": "main", "commit": "b865adb40cf43ace229f09cd4051d8d03b3f6fa8" },
