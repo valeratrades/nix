@@ -69,6 +69,13 @@ touch "$PWD/.envrc"' \
       '' + old.preFixup;
     });
 
+    # files open in their xdg-mime default; the chooser only shows when there is none or the caller asks for it
+    xdg-desktop-portal = base.xdg-desktop-portal.overrideAttrs (old: {
+      postPatch = (old.postPatch or "") + ''
+        substituteInPlace src/open-uri.c --replace-fail 'if (g_strv_contains (skipped_schemes, scheme) ||' 'if (TRUE || g_strv_contains (skipped_schemes, scheme) ||'
+      '';
+    });
+
     # canvas npm package doesn't build with nodejs v24's V8 API changes
     excalidraw_export = base.excalidraw_export.override { buildNpmPackage = base.buildNpmPackage.override { nodejs = base.nodejs_22; }; };
 

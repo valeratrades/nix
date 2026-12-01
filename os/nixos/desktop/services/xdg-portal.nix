@@ -4,6 +4,7 @@
     serviceConfig.KillMode = "mixed";
     enableDefaultPath = false; # else the drop-in pins PATH to coreutils, termfilechooser.sh exits 127 on alacritty
   };
+  systemd.user.services.xdg-desktop-portal.serviceConfig.ExecStart = [ "" "${pkgs.patched.xdg-desktop-portal}/libexec/xdg-desktop-portal" ]; # see overlays/patched
   xdg.portal = {
     enable = true;
     extraPortals = with pkgs; [
