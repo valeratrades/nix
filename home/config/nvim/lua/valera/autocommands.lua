@@ -247,19 +247,39 @@ vim.api.nvim_create_autocmd({ "BufWritePre" }, {
 	end,
 })
 
--- 3-way merge on external file change: preserves unsaved buffer edits
--- Snapshots the "base" (last known disk state) on read and write.
--- On FileChangedShell, merges: base × buffer × new_disk via `git merge-file`.
+-- 3-way merge of external file changes into the buffer: base (last known disk state) × buffer × disk.
+-- Runs on FileChangedShell, and on BufWritePre so a write can't clobber an external change nvim hasn't noticed yet.
 do
-	local base_snapshots = {} -- bufnr -> lines (string)
+	local base_snapshots = {} -- bufnr -> file content
+
+	local function read_file(path)
+		local f = io.open(path, "r")
+		if not f then return nil end
+		local s = f:read("*a")
+		f:close()
+		return s
+	end
 
 	local function snapshot_base(bufnr)
 		local path = vim.api.nvim_buf_get_name(bufnr)
 		if path == "" or vim.bo[bufnr].buftype ~= "" then return end
-		local f = io.open(path, "r")
-		if f then
-			base_snapshots[bufnr] = f:read("*a")
-			f:close()
+		base_snapshots[bufnr] = read_file(path)
+	end
+
+	local function merge_into_buffer(bufnr, base, theirs)
+		local mine = table.concat(vim.api.nvim_buf_get_lines(bufnr, 0, -1, false), "\n") .. "\n"
+		local merged, had_conflicts = require("rust_plugins").three_way_merge(base, mine, theirs)
+		local new_lines = vim.split(merged, "\n", { plain = true })
+		if new_lines[#new_lines] == "" then table.remove(new_lines) end
+
+		local cursor = vim.api.nvim_win_get_cursor(0)
+		vim.api.nvim_buf_set_lines(bufnr, 0, -1, false, new_lines)
+		cursor[1] = math.min(cursor[1], vim.api.nvim_buf_line_count(bufnr))
+		vim.api.nvim_win_set_cursor(0, cursor)
+
+		base_snapshots[bufnr] = theirs
+		if had_conflicts then
+			vim.notify("Unsaved edits overlap external change: resolve conflict markers", vim.log.levels.WARN)
 		end
 	end
 
@@ -268,7 +288,6 @@ do
 		desc = "Snapshot file base for 3-way merge",
 	})
 
-	-- Clean up snapshots when buffers are deleted
 	vim.api.nvim_create_autocmd("BufDelete", {
 		callback = function(args) base_snapshots[args.buf] = nil end,
 	})
@@ -276,67 +295,33 @@ do
 	vim.api.nvim_create_autocmd("FileChangedShell", {
 		callback = function(args)
 			local bufnr = args.buf
-			local path = vim.api.nvim_buf_get_name(bufnr)
-
-			-- If buffer is not modified, just reload
 			if not vim.bo[bufnr].modified then
 				vim.v.fcs_choice = "reload"
-				-- Update snapshot to new disk state
 				vim.schedule(function() snapshot_base(bufnr) end)
 				return
 			end
-
-			local base = base_snapshots[bufnr]
-			if not base then
-				-- No base snapshot (shouldn't happen), fall back to plain reload
-				vim.v.fcs_choice = "reload"
-				vim.schedule(function() snapshot_base(bufnr) end)
-				return
-			end
-
-			-- Read new disk content
-			local f = io.open(path, "r")
-			if not f then
-				vim.v.fcs_choice = "reload"
-				return
-			end
-			local theirs = f:read("*a")
-			f:close()
-
-			-- Get current buffer content
-			local buf_lines = vim.api.nvim_buf_get_lines(bufnr, 0, -1, false)
-			local mine = table.concat(buf_lines, "\n") .. "\n"
-
-			-- Tell nvim we're handling it
 			vim.v.fcs_choice = ""
-
-			local rp = require("rust_plugins")
-			local merged, had_conflicts = rp.three_way_merge(base, mine, theirs)
-
-			-- Split merged content into lines (drop trailing empty line from final \n)
-			local new_lines = vim.split(merged, "\n", { plain = true })
-			if new_lines[#new_lines] == "" then
-				table.remove(new_lines)
+			local theirs = read_file(vim.api.nvim_buf_get_name(bufnr))
+			if not theirs then
+				vim.notify("File gone from disk; unsaved buffer kept", vim.log.levels.WARN)
+				return
 			end
-
-			-- Save cursor position
-			local cursor = vim.api.nvim_win_get_cursor(0)
-
-			vim.api.nvim_buf_set_lines(bufnr, 0, -1, false, new_lines)
-
-			-- Restore cursor (clamp to new line count)
-			local max_line = vim.api.nvim_buf_line_count(bufnr)
-			cursor[1] = math.min(cursor[1], max_line)
-			vim.api.nvim_win_set_cursor(0, cursor)
-
-			-- Update base snapshot to new disk state
-			base_snapshots[bufnr] = theirs
-
-			if had_conflicts then
-				vim.notify("Overlapping edits were overwritten by disk version", vim.log.levels.WARN)
-			end
+			merge_into_buffer(bufnr, assert(base_snapshots[bufnr], "modified buffer has no base snapshot"), theirs)
 		end,
 		desc = "3-way merge external changes with unsaved buffer edits",
+	})
+
+	vim.api.nvim_create_autocmd("BufWritePre", {
+		callback = function(args)
+			local bufnr = args.buf
+			local path = vim.api.nvim_buf_get_name(bufnr)
+			if vim.fn.fnamemodify(args.match, ":p") ~= vim.fn.fnamemodify(path, ":p") then return end -- :w to another file
+			local base = base_snapshots[bufnr]
+			local theirs = read_file(path)
+			if not base or not theirs or theirs == base then return end
+			merge_into_buffer(bufnr, base, theirs)
+		end,
+		desc = "Merge unnoticed external changes before writing over them",
 	})
 
 	vim.api.nvim_create_autocmd({ "CursorHold", "CursorHoldI", "FocusGained" }, {

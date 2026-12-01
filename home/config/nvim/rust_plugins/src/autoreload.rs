@@ -28,9 +28,8 @@ pub fn three_way_merge(base: String, mine: String, theirs: String) -> Result<Str
 	f.write_all(theirs.as_bytes()).expect("failed to write theirs temp file");
 	drop(f);
 
-	// git merge-file: 0 on clean merge, >0 on conflicts. --theirs auto-resolves conflicts.
 	let status = Command::new("git")
-		.args(["merge-file", "-p", "--theirs"])
+		.args(["merge-file", "-p", "-L", "unsaved", "-L", "base", "-L", "disk"])
 		.arg(&mine_path)
 		.arg(&base_path)
 		.arg(&theirs_path)
@@ -43,9 +42,9 @@ pub fn three_way_merge(base: String, mine: String, theirs: String) -> Result<Str
 
 	let merged = String::from_utf8_lossy(&status.stdout).into_owned();
 
-	if status.status.success() {
-		Ok(merged)
-	} else {
-		Err(merged)
+	match status.status.code() {
+		Some(0) => Ok(merged),
+		Some(1..=127) => Err(merged), // exit code is the conflict count
+		_ => panic!("git merge-file failed: {}", String::from_utf8_lossy(&status.stderr)),
 	}
 }
