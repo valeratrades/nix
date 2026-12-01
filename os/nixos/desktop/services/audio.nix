@@ -172,4 +172,7 @@ in
     wantedBy = [ "default.target" ];
     serviceConfig = { ExecStart = lib.getExe pinHwVolume; Restart = "on-failure"; };
   };
+
+  # Chromium's audio service never reconnects to a restarted pulse server; killed, it respawns on the new one. `-`: no Chromium running is fine.
+  systemd.user.services.pipewire-pulse.serviceConfig.ExecStartPost = "-${pkgs.procps}/bin/pkill -f utility-sub-type=audio.mojom.AudioService";
 }
