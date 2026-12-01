@@ -14,9 +14,6 @@ in
 {
   # Desktop-specific home-manager services and programs
 
-  # Hearing-safety headphone limiter now lives as a PipeWire smart filter:
-  # home/config/pipewire/pipewire.conf.d/50-headphone-safety.conf
-
   #XXX: don't seem to be picked up (eg try to echo `TERMCMD` one)
   home.sessionVariables = {
     QT_QPA_PLATFORMTHEME = "xdgdesktopportal";
