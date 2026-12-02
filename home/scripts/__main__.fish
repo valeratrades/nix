@@ -18,6 +18,7 @@ function translate_book; $__fish_scripts_dir/translate_book.rs $argv; end
 function clipboard_to_keystrokes; $__fish_scripts_dir/clipboard_to_keystrokes.rs $argv; end
 function eww_open_on; $__fish_scripts_dir/eww_open_on.rs $argv; end
 function bluetooth; $__fish_scripts_dir/bluetooth.rs $argv; end
+function bt_keyboard; $__fish_scripts_dir/bt_keyboard.rs $argv; end
 function cnix_release; $__fish_scripts_dir/cnix_release.rs $argv; end
 function nb; $__fish_scripts_dir/nb.rs $argv; end
 function build_gantt; $__fish_scripts_dir/build_gantt.rs $argv; end
