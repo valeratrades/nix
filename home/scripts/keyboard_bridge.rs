@@ -235,11 +235,15 @@ fn usb_ids(dir: &Path) -> Option<(String, String)> {
 
 fn find_ch340() -> Result<PathBuf> {
 	let mut ports = Vec::new();
+	let mut other_serial = Vec::new();
 	for entry in std::fs::read_dir("/sys/class/tty").into_diagnostic()? {
 		let entry = entry.into_diagnostic()?;
 		let Ok(dev) = std::fs::canonicalize(entry.path().join("device")) else { continue }; // virtual ttys have no device link
-		if dev.ancestors().find_map(usb_ids).is_some_and(|(vid, _)| vid == WCH_VID) {
-			ports.push(Path::new("/dev").join(entry.file_name()));
+		let Some((vid, pid)) = dev.ancestors().find_map(usb_ids) else { continue };
+		let path = Path::new("/dev").join(entry.file_name());
+		match vid == WCH_VID {
+			true => ports.push(path),
+			false => other_serial.push(format!("{} ({vid}:{pid})", path.display())),
 		}
 	}
 	match ports.as_slice() {
@@ -248,7 +252,16 @@ fn find_ch340() -> Result<PathBuf> {
 			let backwards = std::fs::read_dir("/sys/bus/usb/devices").into_diagnostic()?.filter_map(|e| usb_ids(&e.ok()?.path())).any(|(vid, pid)| vid == WCH_VID && pid == "e129");
 			Err(match backwards {
 				true => miette!(help = "swap the cable's ends: CH340 end into this laptop, CH9329 end into the PC", "the cable is plugged in backwards: this laptop sees the CH9329 (keyboard) end"),
-				false => miette!(help = "plug the cable's CH340 end into this laptop; `lsusb | rg 1a86` should list it", "no CH340 serial adapter found"),
+				false => {
+					let seen = match other_serial.is_empty() {
+						true => "no USB serial adapter is connected at all".to_owned(),
+						false => format!("connected USB serial adapters, none of them WCH: {}", other_serial.join(", ")),
+					};
+					miette!(
+						help = "needs a CH340+CH9329 dual-head USB cable (UART-to-USB-HID, \"CH9329 CH340 câble double mâle\" on AliExpress), CH340 end into this laptop, CH9329 end into the PC",
+						"no CH340 serial adapter found: {seen}"
+					)
+				}
 			})
 		}
 		many => Err(miette!(help = "pick one with --port", "several WCH serial ports: {many:?}")),
