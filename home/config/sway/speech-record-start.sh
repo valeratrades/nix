@@ -19,4 +19,5 @@ rm -f "$AUDIO"
 # Start recording: 16kHz mono WAV (optimal for whisper)
 arecord -r 16000 -c 1 -f S16_LE -t wav "$AUDIO" 2>>"$LOG" &
 echo $! > "$PID_FILE"
+eww --no-daemonize update speech_recording=true
 echo "[$(date -Is)] recording started, pid=$(cat $PID_FILE)" >> "$LOG"

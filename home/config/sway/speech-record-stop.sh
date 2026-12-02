@@ -17,6 +17,7 @@ if [ -f "$PID_FILE" ]; then
     kill "$(cat "$PID_FILE")" 2>/dev/null || true
     rm -f "$PID_FILE"
 fi
+eww --no-daemonize update speech_recording=false
 
 # Give arecord a moment to flush/close the file
 sleep 0.3

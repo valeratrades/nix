@@ -8,6 +8,7 @@
 (defvar zoom 1)
 (defvar todo_timer "None")
 (defvar sway_mode "default")
+(defvar speech_recording "false")
 (defvar cargo_compiling "false")
 (defvar timer "")
 (defvar screenshot_timer "")
@@ -24,6 +25,7 @@
 		; ; Rendered conditionally
 		(tg_buffered)
 		(sway_mode)
+		(speech_recording)
 		(screenshot_timer)
 		(cargo)
 		(timer)
@@ -72,6 +74,14 @@
 	(box
 		:visible {sway_mode != "default"}
 		(label :markup "#${replace(sway_mode, '([(,])([^=,()]+)', '\\1<span color=\"white\">\\2</span>')}")
+	)
+)
+
+(defwidget speech_recording []
+	(box
+		:class "error"
+		:visible {speech_recording == "true"}
+		"●REC"
 	)
 )
 
