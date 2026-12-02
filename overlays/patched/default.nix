@@ -69,6 +69,11 @@ touch "$PWD/.envrc"' \
       '' + old.preFixup;
     });
 
+    # the D-Bus handler blocked on the chooser script, so a second dialog waited for the first to close; now each runs in parallel off an sd-event loop
+    xdg-desktop-portal-termfilechooser = base.xdg-desktop-portal-termfilechooser.overrideAttrs (old: {
+      patches = (old.patches or [ ]) ++ [ ./termfilechooser-concurrent.patch ];
+    });
+
     # files open in their xdg-mime default; the chooser only shows when there is none or the caller asks for it
     xdg-desktop-portal = base.xdg-desktop-portal.overrideAttrs (old: {
       postPatch = (old.postPatch or "") + ''

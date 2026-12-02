@@ -1,0 +1,724 @@
+diff --git a/include/xdptf.h b/include/xdptf.h
+index fa50ff6..dcb989d 100644
+--- a/include/xdptf.h
++++ b/include/xdptf.h
+@@ -3,6 +3,7 @@
+ 
+ #ifdef HAVE_LIBSYSTEMD
+ #include <systemd/sd-bus.h>
++#include <systemd/sd-event.h>
+ #elif HAVE_LIBELOGIND
+ #include <elogind/sd-bus.h>
+ #elif HAVE_BASU
+@@ -13,6 +14,7 @@
+ 
+ struct xdptf_state {
+     sd_bus *bus;
++    sd_event *event;
+     struct config_filechooser *config;
+ };
+ 
+diff --git a/src/core/main.c b/src/core/main.c
+index 03b1800..36dea2e 100644
+--- a/src/core/main.c
++++ b/src/core/main.c
+@@ -8,10 +8,6 @@
+ #include <stdlib.h>
+ #include <unistd.h>
+ 
+-static volatile bool keep_running = true;
+-
+-void handle_sigterm(int sig) { keep_running = false; }
+-
+ static const char service_name[] =
+     "org.freedesktop.impl.portal.desktop.termfilechooser";
+ 
+@@ -120,9 +116,6 @@ static void cleanup(sd_bus **bus, sd_bus_slot **slot, void *config,
+ 
+ int main(int argc, char *argv[])
+ {
+-    signal(SIGTERM, handle_sigterm);
+-    signal(SIGINT, handle_sigterm);
+-
+     struct config_filechooser config = {0};
+     char *configfile = NULL;
+     enum LOGLEVEL loglevel = DEFAULT_LOGLEVEL;
+@@ -177,33 +170,46 @@ int main(int argc, char *argv[])
+         return EXIT_FAILURE;
+     }
+ 
++    // sd-event needs these blocked to deliver them; children unblock before exec
++    sigset_t mask;
++    sigemptyset(&mask);
++    sigaddset(&mask, SIGCHLD);
++    sigaddset(&mask, SIGTERM);
++    sigaddset(&mask, SIGINT);
++    sigprocmask(SIG_BLOCK, &mask, NULL);
++
++    sd_event *event = NULL;
++    ret = sd_event_default(&event);
++    if (ret >= 0)
++        ret = sd_event_add_signal(event, NULL, SIGTERM, NULL, NULL);
++    if (ret >= 0)
++        ret = sd_event_add_signal(event, NULL, SIGINT, NULL, NULL);
++    if (ret >= 0)
++        ret = sd_bus_attach_event(bus, event, SD_EVENT_PRIORITY_NORMAL);
++    if (ret >= 0)
++        ret = sd_bus_set_exit_on_disconnect(bus, 1);
++    if (ret < 0) {
++        logprint(ERROR, "event: setup failed: %s", strerror(-ret));
++        sd_event_unref(event);
++        cleanup(&bus, &slot, &config, &configfile);
++        return EXIT_FAILURE;
++    }
++
+     struct xdptf_state state = {
+         .bus = bus,
++        .event = event,
+         .config = &config,
+     };
+ 
+     xdptf_filechooser_init(&state);
+ 
+-    while (keep_running) {
+-        ret = sd_bus_process(state.bus, NULL);
+-        if (ret < 0) {
+-            logprint(ERROR, "dbus: sd_bus_process failed: %s", strerror(-ret));
+-            break;
+-        }
+-
+-        if (ret > 0)
+-            continue;
+-
+-        ret = sd_bus_wait(state.bus, (uint64_t)-1);
+-        if (ret < 0) {
+-            logprint(ERROR, "dbus: sd_bus_wait failed: %s", strerror(-ret));
+-            break;
+-        }
+-
+-        logprint(TRACE, "dbus: flushing bus");
+-        sd_bus_flush(state.bus);
++    ret = sd_event_loop(event);
++    if (ret < 0) {
++        logprint(ERROR, "event: loop failed: %s", strerror(-ret));
+     }
+ 
++    sd_bus_detach_event(bus);
++    sd_event_unref(event);
+     cleanup(&bus, &slot, &config, &configfile);
+-    return EXIT_SUCCESS;
++    return ret < 0 ? EXIT_FAILURE : EXIT_SUCCESS;
+ }
+diff --git a/src/filechooser/filechooser.c b/src/filechooser/filechooser.c
+index 441ecef..328eaf1 100644
+--- a/src/filechooser/filechooser.c
++++ b/src/filechooser/filechooser.c
+@@ -11,6 +11,7 @@
+ #include <sys/mman.h>
+ #include <sys/stat.h>
+ #include <sys/types.h>
++#include <signal.h>
+ #include <sys/wait.h>
+ #include <unistd.h>
+ 
+@@ -38,11 +39,40 @@ static const char instructions[] =
+ static const char object_path[] = "/org/freedesktop/portal/desktop";
+ static const char interface_name[] = "org.freedesktop.impl.portal.FileChooser";
+ 
+-static int exec_filechooser(void *data, bool writing, bool multiple,
+-                            bool directory, char *path, char ***selected_files,
+-                            size_t *num_selected_files)
++// one per open dialog, so several can be up at once
++struct pending {
++    struct xdptf_state *state;
++    sd_bus_message *msg;
++    struct xdptf_request *req;
++    sd_event_source *child;
++    bool writing;
++    char *filename;
++    char *help_file;
++};
++
++static void pending_free(struct pending *p)
+ {
+-    struct xdptf_state *state = data;
++    if (p->filename) {
++        remove(p->filename);
++        free(p->filename);
++    }
++    if (p->help_file) {
++        remove(p->help_file);
++        free(p->help_file);
++    }
++    sd_event_source_unref(p->child);
++    xdptf_request_destroy(p->req);
++    sd_bus_message_unref(p->msg);
++    free(p);
++}
++
++static int on_chooser_exit(sd_event_source *s, const siginfo_t *si,
++                           void *userdata);
++
++static int exec_filechooser(struct pending *p, bool multiple, bool directory,
++                            char *path)
++{
++    struct xdptf_state *state = p->state;
+     char *cmd_script = state->config->cmd;
+     if (!cmd_script) {
+         logprint(ERROR, "filechooser: cmd not specified");
+@@ -55,36 +85,28 @@ static int exec_filechooser(void *data, bool writing, bool multiple,
+ 
+     uid_t uid = getuid();
+     size_t filename_size =
+-        1 + snprintf(NULL, 0, "%s-%u.portal", PATH_PORTAL_BASE, uid);
++        1 + snprintf(NULL, 0, "%s-%u-XXXXXX", PATH_PORTAL_BASE, uid);
+     char *filename = malloc(filename_size);
+-    snprintf(filename, filename_size, "%s-%u.portal", PATH_PORTAL_BASE, uid);
++    snprintf(filename, filename_size, "%s-%u-XXXXXX", PATH_PORTAL_BASE, uid);
++    int fd = mkstemp(filename);
++    if (fd == -1) {
++        logprint(ERROR, "filechooser: could not create '%s': %s", filename,
++                 strerror(errno));
++        free(filename);
++        return -1;
++    }
++    close(fd);
++    p->filename = filename;
+ 
+     size_t str_size = 1 + snprintf(NULL, 0, "%s %d %d %d \'%s\' \'%s\' %d",
+-                                   cmd_script, multiple, directory, writing,
++                                   cmd_script, multiple, directory, p->writing,
+                                    path, filename, get_logger_level() >= 4);
+     char *cmd = malloc(str_size);
+     snprintf(cmd, str_size, "%s %d %d %d \'%s\' \'%s\' %d", cmd_script,
+-             multiple, directory, writing, path, filename, get_logger_level() >= 4);
++             multiple, directory, p->writing, path, filename,
++             get_logger_level() >= 4);
+ 
+     struct environment *env = state->config->env;
+-
+-    if (access(filename, F_OK) == 0) {
+-        // clear contents
+-        FILE *fp = fopen(filename, "w");
+-        if (fp == NULL) {
+-            logprint(ERROR, "filechooser: could not open '%s'", filename);
+-            free(filename);
+-            free(cmd);
+-            return -1;
+-        }
+-        if (fclose(fp) != 0) {
+-            logprint(ERROR, "filechooser: could not close '%s'", filename);
+-            free(filename);
+-            free(cmd);
+-            return -1;
+-        }
+-    }
+-
+     for (int i = 0, ret = 0; i < env->num_vars; i++) {
+         logprint(TRACE, "filechooser: setting env: %s=%s", env->vars[i].name,
+                  env->vars[i].value);
+@@ -96,27 +118,37 @@ static int exec_filechooser(void *data, bool writing, bool multiple,
+     }
+ 
+     logprint(TRACE, "filechooser: executing command '%s'", cmd);
+-    int ret = system(cmd);
+-    if (ret) {
+-        if (ret == -1) {
+-            logprint(ERROR, "filechooser: could not execute '%s': %s", cmd,
+-                     strerror(errno));
+-        } else {
+-            // FIX: properly get exit code
+-            logprint(ERROR, "filechooser: could not execute '%s': exit code %d",
+-                     cmd, -ret / 256);
+-        }
+-        remove(filename);
+-        free(filename);
++    pid_t pid = fork();
++    if (pid == -1) {
++        logprint(ERROR, "filechooser: fork failed: %s", strerror(errno));
+         free(cmd);
+         return -1;
+     }
++    if (pid == 0) {
++        sigset_t none; // main() blocks SIGCHLD/SIGTERM/SIGINT for sd-event, and the mask survives exec
++        sigemptyset(&none);
++        sigprocmask(SIG_SETMASK, &none, NULL);
++        execl("/bin/sh", "sh", "-c", cmd, (char *)NULL);
++        _exit(127);
++    }
+     free(cmd);
+ 
++    int ret = sd_event_add_child(state->event, &p->child, pid, WEXITED,
++                                 on_chooser_exit, p);
++    if (ret < 0) {
++        logprint(ERROR, "filechooser: cannot watch pid %d: %s", pid,
++                 strerror(-ret));
++        kill(pid, SIGKILL);
++    }
++    return ret;
++}
++
++static int read_selection(const char *filename, char ***selected_files,
++                          size_t *num_selected_files)
++{
+     FILE *fp = fopen(filename, "r");
+     if (fp == NULL) {
+         logprint(ERROR, "filechooser: failed to open '%s'", filename);
+-        free(filename);
+         return -1;
+     }
+ 
+@@ -133,8 +165,6 @@ static int exec_filechooser(void *data, bool writing, bool multiple,
+ 
+         if (ferror(fp)) {
+             fclose(fp);
+-            remove(filename);
+-            free(filename);
+             return -1;
+         }
+     }
+@@ -146,15 +176,11 @@ static int exec_filechooser(void *data, bool writing, bool multiple,
+     // rewind
+     if (fseek(fp, 0, SEEK_SET) != 0) {
+         fclose(fp);
+-        remove(filename);
+-        free(filename);
+         return -1;
+     }
+ 
+     if (num_lines == 0) {
+         fclose(fp);
+-        remove(filename);
+-        free(filename);
+         return -1;
+     }
+ 
+@@ -168,13 +194,13 @@ static int exec_filechooser(void *data, bool writing, bool multiple,
+         ssize_t nread = getline(&line, &n, fp);
+         if (ferror(fp)) {
+             free(line);
+-            for (size_t j = 0; j < i - 1; j++) {
++            for (size_t j = 0; j < i; j++) {
+                 free((*selected_files)[j]);
+             }
+             free(*selected_files);
++            *selected_files = NULL;
++            *num_selected_files = 0;
+             fclose(fp);
+-            remove(filename);
+-            free(filename);
+             return -1;
+         }
+         // if all chars are encoded, size = orig_size * 3 + 1
+@@ -193,8 +219,6 @@ static int exec_filechooser(void *data, bool writing, bool multiple,
+     (*selected_files)[num_lines] = NULL;
+ 
+     fclose(fp);
+-    remove(filename);
+-    free(filename);
+     return 0;
+ }
+ 
+@@ -418,6 +442,115 @@ static void set_current_folder(enum Mode *mode, char **default_dir,
+     }
+ }
+ 
++static int reply_uris(sd_bus_message *msg, char **uris)
++{
++    sd_bus_message *reply = NULL;
++    int ret = sd_bus_message_new_method_return(msg, &reply);
++    if (ret >= 0)
++        ret = sd_bus_message_append(reply, "u", PORTAL_RESPONSE_SUCCESS);
++    if (ret >= 0)
++        ret = sd_bus_message_open_container(reply, 'a', "{sv}");
++    if (ret >= 0)
++        ret = sd_bus_message_open_container(reply, 'e', "sv");
++    if (ret >= 0)
++        ret = sd_bus_message_append_basic(reply, 's', "uris");
++    if (ret >= 0)
++        ret = sd_bus_message_open_container(reply, 'v', "as");
++    if (ret >= 0)
++        ret = sd_bus_message_append_strv(reply, uris);
++    for (int i = 0; i < 3 && ret >= 0; i++)
++        ret = sd_bus_message_close_container(reply);
++    if (ret >= 0)
++        ret = sd_bus_send(NULL, reply, NULL);
++    sd_bus_message_unref(reply);
++    return ret < 0 ? ret : 0;
++}
++
++static int check_save_target(struct pending *p, const char *uri)
++{
++    if (p->help_file == NULL) {
++        return 0;
++    }
++    char *decoded = malloc(1 + strlen(uri));
++    uri_decode(uri, strlen(uri), decoded);
++    const char *selected = decoded + strlen(PATH_PREFIX);
++
++    int ret = -1;
++    struct stat statbuf;
++    if (stat(selected, &statbuf) != 0) {
++        logprint(ERROR, "filechooser: failed to stat '%s': %s", selected,
++                 strerror(errno));
++    } else if (S_ISDIR(statbuf.st_mode)) {
++        logprint(ERROR, "filechooser: selected SaveFile is a directory");
++    } else {
++        if (strcmp(selected, p->help_file) == 0) { // saving over the help file itself: keep it
++            free(p->help_file);
++            p->help_file = NULL;
++        }
++        ret = 0;
++    }
++    free(decoded);
++    return ret;
++}
++
++static int on_chooser_exit(sd_event_source *s, const siginfo_t *si,
++                           void *userdata)
++{
++    struct pending *p = userdata;
++    struct xdptf_state *state = p->state;
++    char **selected_files = NULL;
++    size_t num_selected_files = 0;
++    int ret = -1;
++
++    if (si->si_code != CLD_EXITED || si->si_status != 0) {
++        logprint(ERROR, "filechooser: command failed (si_code %d, status %d)",
++                 si->si_code, si->si_status);
++    } else {
++        ret = read_selection(p->filename, &selected_files,
++                             &num_selected_files);
++    }
++
++    logprint(INFO, "filechooser: (%s) Number of selected files: %zu",
++             p->writing ? "SaveFile" : "OpenFile", num_selected_files);
++    for (size_t i = 0; i < num_selected_files; i++) {
++        logprint(DEBUG, "filechooser: %zu. %s", i, selected_files[i]);
++    }
++
++    if (ret == 0 && p->writing) {
++        if (num_selected_files != 1) {
++            logprint(ERROR, "filechooser: too many selected SaveFiles");
++            ret = -1;
++        } else {
++            ret = check_save_target(p, selected_files[0]);
++        }
++    }
++
++    if (ret == 0) {
++        enum Mode mode = p->writing ? state->config->modes->save_mode
++                                    : state->config->modes->open_mode;
++        if (mode == MODE_LAST_DIR) {
++            set_last_dir(selected_files[num_selected_files - 1]);
++        }
++        ret = reply_uris(p->msg, selected_files);
++    }
++
++    if (ret < 0) {
++        int r = sd_bus_reply_method_return(p->msg, "ua{sv}",
++                                           PORTAL_RESPONSE_CANCELLED, 0);
++        if (r < 0) {
++            logprint(ERROR, "dbus: cannot send cancel reply: %s",
++                     strerror(-r));
++        }
++    }
++
++    for (size_t i = 0; i < num_selected_files; i++) {
++        free(selected_files[i]);
++    }
++    free(selected_files);
++    pending_free(p);
++    return 0;
++}
++
+ static int method_open_file(sd_bus_message *msg, void *data,
+                             sd_bus_error *ret_error)
+ {
+@@ -491,105 +624,29 @@ static int method_open_file(sd_bus_message *msg, void *data,
+         return ret;
+     }
+ 
+-    struct xdptf_request *req =
+-        xdptf_request_create(sd_bus_message_get_bus(msg), handle);
+-    if (req == NULL) {
++    struct xdptf_state *state = data;
++    struct pending *pend = calloc(1, sizeof *pend);
++    pend->state = state;
++    pend->msg = sd_bus_message_ref(msg);
++    pend->writing = false;
++    pend->req = xdptf_request_create(sd_bus_message_get_bus(msg), handle);
++    if (pend->req == NULL) {
++        pending_free(pend);
+         return -ENOMEM;
+     }
+ 
+-    struct xdptf_state *state = data;
+-    char **selected_files = NULL;
+-    size_t num_selected_files = 0;
+-
+     set_current_folder(&state->config->modes->open_mode,
+                        &state->config->default_dir, &current_folder);
+ 
+     char *escaped_path = escape_path(current_folder);
+-    ret = exec_filechooser(data, false, multiple, directory, escaped_path,
+-                           &selected_files, &num_selected_files);
+-
++    ret = exec_filechooser(pend, multiple, directory, escaped_path);
++    free(escaped_path);
+     free(current_folder);
+-    if (ret) {
+-        goto cleanup;
+-    }
+-
+-    logprint(INFO, "filechooser: (OpenFile) Number of selected files: %d",
+-             num_selected_files);
+-    for (size_t i = 0; i < num_selected_files; i++) {
+-        logprint(DEBUG, "filechooser: %d. %s", i, selected_files[i]);
+-    }
+-
+-    if (state->config->modes->open_mode == MODE_LAST_DIR) {
+-        set_last_dir(selected_files[num_selected_files - 1]);
+-    }
+-
+-    sd_bus_message *reply = NULL;
+-    ret = sd_bus_message_new_method_return(msg, &reply);
+-    if (ret < 0) {
+-        goto cleanup;
+-    }
+-
+-    ret = sd_bus_message_append(reply, "u", PORTAL_RESPONSE_SUCCESS, 1);
+-    if (ret < 0) {
+-        goto cleanup;
+-    }
+-
+-    ret = sd_bus_message_open_container(reply, 'a', "{sv}");
+-    if (ret < 0) {
+-        goto cleanup;
+-    }
+-
+-    ret = sd_bus_message_open_container(reply, 'e', "sv");
+-    if (ret < 0) {
+-        goto cleanup;
+-    }
+-
+-    ret = sd_bus_message_append_basic(reply, 's', "uris");
+     if (ret < 0) {
+-        goto cleanup;
+-    }
+-
+-    ret = sd_bus_message_open_container(reply, 'v', "as");
+-    if (ret < 0) {
+-        goto cleanup;
+-    }
+-
+-    ret = sd_bus_message_append_strv(reply, selected_files);
+-    if (ret < 0) {
+-        goto cleanup;
+-    }
+-
+-    ret = sd_bus_message_close_container(reply);
+-    if (ret < 0) {
+-        goto cleanup;
+-    }
+-
+-    ret = sd_bus_message_close_container(reply);
+-    if (ret < 0) {
+-        goto cleanup;
+-    }
+-
+-    ret = sd_bus_message_close_container(reply);
+-    if (ret < 0) {
+-        goto cleanup;
+-    }
+-
+-    ret = sd_bus_send(NULL, reply, NULL);
+-    if (ret < 0) {
+-        goto cleanup;
+-    }
+-
+-    sd_bus_message_unref(reply);
+-
+-cleanup:
+-    for (size_t i = 0; i < num_selected_files; i++) {
+-        free(selected_files[i]);
++        pending_free(pend);
++        return ret;
+     }
+-    free(selected_files);
+-    free(escaped_path);
+-
+-    xdptf_request_destroy(req);
+-    return ret;
++    return 1;
+ }
+ 
+ static int method_save_file(sd_bus_message *msg, void *data,
+@@ -673,9 +730,13 @@ static int method_save_file(sd_bus_message *msg, void *data,
+     }
+ 
+     struct xdptf_state *state = data;
+-    struct xdptf_request *req =
+-        xdptf_request_create(sd_bus_message_get_bus(msg), handle);
+-    if (req == NULL) {
++    struct pending *pend = calloc(1, sizeof *pend);
++    pend->state = state;
++    pend->msg = sd_bus_message_ref(msg);
++    pend->writing = true;
++    pend->req = xdptf_request_create(sd_bus_message_get_bus(msg), handle);
++    if (pend->req == NULL) {
++        pending_free(pend);
+         return -ENOMEM;
+     }
+ 
+@@ -695,9 +756,7 @@ static int method_save_file(sd_bus_message *msg, void *data,
+         }
+     }
+ 
+-    size_t num_selected_files = 0;
+     size_t path_size = 2 + strlen(current_folder) + strlen(current_name);
+-    char **selected_files = NULL;
+     char *path = malloc(path_size);
+     snprintf(path, path_size, "%s/%s", current_folder, current_name);
+ 
+@@ -716,131 +775,24 @@ static int method_save_file(sd_bus_message *msg, void *data,
+         FILE *temp_file = fopen(path, "w");
+         if (temp_file == NULL) {
+             logprint(ERROR, "filechooser: could not write temporary file");
++            free(path);
++            pending_free(pend);
+             return -1;
+         }
+         fputs(instructions, temp_file);
+         fclose(temp_file);
++        pend->help_file = strdup(path);
+     }
+ 
+     char *escaped_path = escape_path(path);
+-
+-    ret = exec_filechooser(data, true, false, false, escaped_path,
+-                           &selected_files, &num_selected_files);
+-
+-    logprint(INFO, "filechooser: (SaveFile) Number of selected files: %d",
+-             num_selected_files);
+-
+-    if (ret || num_selected_files != 1) {
+-        // if file created
+-        if (state->config->create_help_file == 1) {
+-            remove(path);
+-        }
+-        if (num_selected_files > 1) {
+-            logprint(ERROR, "filechooser: too many selected SaveFiles");
+-        }
+-        goto cleanup;
+-    }
+-
+-    // if file created
+-    if (state->config->create_help_file == 1) {
+-        char *decoded = NULL;
+-        logprint(DEBUG, "filechooser: %s", selected_files[0]);
+-        decoded = malloc(1 + strlen(selected_files[0]));
+-        uri_decode(selected_files[0], strlen(selected_files[0]), decoded);
+-
+-        struct stat statbuf;
+-        if (stat(decoded + strlen(PATH_PREFIX), &statbuf) == 0) {
+-            if (S_ISDIR(statbuf.st_mode)) {
+-                logprint(ERROR,
+-                         "filechooser: selected SaveFile is a directory");
+-                free(decoded);
+-                goto cleanup;
+-            }
+-        } else {
+-            logprint(ERROR, "filechooser: failed to stat '%s': %s",
+-                     decoded + strlen(PATH_PREFIX), strerror(errno));
+-            free(decoded);
+-            goto cleanup;
+-        }
+-
+-        if (strcmp(decoded + strlen(PATH_PREFIX), path) != 0) {
+-            remove(path);
+-        }
+-        free(decoded);
+-    }
+-
+-    if (state->config->modes->save_mode == MODE_LAST_DIR) {
+-        set_last_dir(selected_files[num_selected_files - 1]);
+-    }
+-
+-    sd_bus_message *reply = NULL;
+-    ret = sd_bus_message_new_method_return(msg, &reply);
+-    if (ret < 0) {
+-        goto cleanup;
+-    }
+-
+-    ret = sd_bus_message_append(reply, "u", PORTAL_RESPONSE_SUCCESS, 1);
+-    if (ret < 0) {
+-        goto cleanup;
+-    }
+-
+-    ret = sd_bus_message_open_container(reply, 'a', "{sv}");
+-    if (ret < 0) {
+-        goto cleanup;
+-    }
+-
+-    ret = sd_bus_message_open_container(reply, 'e', "sv");
+-    if (ret < 0) {
+-        goto cleanup;
+-    }
+-
+-    ret = sd_bus_message_append_basic(reply, 's', "uris");
+-    if (ret < 0) {
+-        goto cleanup;
+-    }
+-
+-    ret = sd_bus_message_open_container(reply, 'v', "as");
+-    if (ret < 0) {
+-        goto cleanup;
+-    }
+-
+-    ret = sd_bus_message_append_strv(reply, selected_files);
+-    if (ret < 0) {
+-        goto cleanup;
+-    }
+-
+-    ret = sd_bus_message_close_container(reply);
+-    if (ret < 0) {
+-        goto cleanup;
+-    }
+-
+-    ret = sd_bus_message_close_container(reply);
+-    if (ret < 0) {
+-        goto cleanup;
+-    }
+-
+-    ret = sd_bus_message_close_container(reply);
+-    if (ret < 0) {
+-        goto cleanup;
+-    }
+-
+-    ret = sd_bus_send(NULL, reply, NULL);
++    free(path);
++    ret = exec_filechooser(pend, false, false, escaped_path);
++    free(escaped_path);
+     if (ret < 0) {
+-        goto cleanup;
+-    }
+-
+-    sd_bus_message_unref(reply);
+-
+-cleanup:
+-    for (size_t i = 0; i < num_selected_files; i++) {
+-        free(selected_files[i]);
++        pending_free(pend);
++        return ret;
+     }
+-    free(selected_files);
+-    free(escaped_path);
+-    free(path);
+-
+-    xdptf_request_destroy(req);
+-    return ret;
++    return 1;
+ }
+ 
+ static const sd_bus_vtable filechooser_vtable[] = {
