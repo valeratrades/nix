@@ -77,9 +77,10 @@ struct Scope {
 fn main() -> Result<()> {
 	let args: Vec<String> = std::env::args().skip(1).collect();
 	match args.as_slice() {
-		[] => build(),
+		[] => build(None),
+		[flag, ws] if flag == "--tab" => build(Some(ws)),
 		[flag, t, ws, sel, slots @ ..] if flag == "--_place" => place(id_arg(t)?, ws, id_arg(sel)?, slots),
-		_ => Err(miette!("typst_workspace takes no arguments")),
+		_ => Err(miette!("typst_workspace takes no arguments but `--tab <workspace>`, which builds in a new top-level tab there")),
 	}
 }
 
@@ -207,6 +208,52 @@ impl Watch {
 fn mark(id: i64) -> Result<()> {
 	cmd(&format!("unmark {MARK}"))?;
 	cmd(&format!("[con_id={id}] mark --add {MARK}"))
+}
+
+fn workspace<'a>(n: &'a Value, name: &str) -> Option<&'a Value> {
+	if n["type"] == "workspace" && n["name"] == name {
+		return Some(n);
+	}
+	children(n).into_iter().find_map(|c| workspace(c, name))
+}
+
+/// Moves `term` onto workspace `name` as a new top-level tab, first wrapping what is there into a tab.
+fn new_tab(term: i64, name: &str) -> Result<()> {
+	let to_ws = format!("[con_id={term}] move container to workspace \"{}\"", name.replace('"', "\\\""));
+	for _ in 0..3 {
+		let root = tree()?;
+		let Some(ws) = workspace(&root, name) else { return cmd(&to_ws) };
+		let mut node = ws;
+		loop {
+			let at_ws = node["type"] == "workspace";
+			if node["layout"] == "tabbed" || node["layout"] == "stacked" {
+				if at_ws {
+					return cmd(&to_ws);
+				}
+				mark(node["id"].as_i64().expect("sway gives every con an id"))?;
+				cmd(&format!("[con_id={term}] move container to mark {MARK}"))?;
+				return cmd(&format!("unmark {MARK}"));
+			}
+			let kids: Vec<&Value> = node["nodes"].as_array().expect("sway gives every node a nodes list").iter().filter(|k| k["id"] != term).collect();
+			match kids.as_slice() {
+				[] if at_ws => return cmd(&to_ws),
+				[only] => node = only,
+				// `layout` on a workspace's child wraps all its children into a new con of that layout, so `tabbed` would tab each apart
+				[first, ..] if at_ws => {
+					let layout = node["layout"].as_str().expect("sway gives every node a layout");
+					let flipped = if layout == "splith" { "splitv" } else { "splith" };
+					cmd(&format!("[con_id={}] layout {flipped}", first["id"]))?;
+					cmd(&format!("[con_id={}] layout {layout}", first["id"]))?;
+					break;
+				}
+				_ => {
+					cmd(&format!("[con_id={}] layout tabbed", node["id"]))?; // sets the parent's, or on a workspace's lone child wraps it
+					break;
+				}
+			}
+		}
+	}
+	Err(miette!("workspace `{name}` grew no top-level tabs to join"))
 }
 
 fn focused_workspace() -> Result<String> {
@@ -421,23 +468,39 @@ fn is_typ(p: &Path) -> bool {
 
 // --- build -------------------------------------------------------------------
 
-fn build() -> Result<()> {
+fn build(tab: Option<&str>) -> Result<()> {
 	if std::env::var_os("SWAYSOCK").is_none() {
 		return Err(miette!("SWAYSOCK is unset — typst_workspace drives sway over its IPC socket"));
 	}
 	let cwd = std::env::current_dir().map_err(|e| miette!("cannot read cwd: {e}"))?;
 	let (srcs, docs) = read_config(&cwd)?;
 
-	let root = tree()?;
+	// two runs' window watches would take each other's windows; the `--_place` child inherits it as stdin, holding it until the viewers are in
+	let lock_path = PathBuf::from(std::env::var_os("XDG_RUNTIME_DIR").ok_or_else(|| miette!("XDG_RUNTIME_DIR is unset"))?).join("typst_workspace.lock");
+	let lock = std::fs::File::create(&lock_path).map_err(|e| miette!("cannot open {}: {e}", lock_path.display()))?;
+	if let Err(std::fs::TryLockError::WouldBlock) = lock.try_lock() {
+		eprintln!("waiting for another typst_workspace to place its windows…");
+		lock.lock().map_err(|e| miette!("cannot lock {}: {e}", lock_path.display()))?;
+	}
+
 	let pids = ancestor_pids()?;
-	let (term, ws) = locate(&root, None, &pids)
-		.ok_or_else(|| miette!("none of our parent processes owns a sway window"))?;
+	let no_term = || miette!("none of our parent processes owns a sway window");
+	if let Some(name) = tab {
+		new_tab(locate(&tree()?, None, &pids).ok_or_else(no_term)?.0, name)?;
+	}
+	let root = tree()?;
+	let (term, ws) = locate(&root, None, &pids).ok_or_else(no_term)?;
 	let ws_name = ws["name"].as_str().unwrap_or("?").to_owned();
 
 	let own = own_tab(ws, term);
 	let mut others = Vec::new();
 	leaf_ids(own.unwrap_or(ws), &mut others);
 	others.retain(|id| *id != term);
+	if let Some(name) = tab
+		&& (ws_name != name || !others.is_empty())
+	{
+		return Err(miette!("the terminal did not end up in a tab of its own on `{name}` (it is on `{ws_name}` beside {others:?}), so nothing was cleared"));
+	}
 	for id in &others {
 		cmd(&format!("[con_id={id}] kill"))?;
 	}
@@ -518,7 +581,7 @@ fn build() -> Result<()> {
 	Command::new(exe)
 		.args(["--_place".to_owned(), term.to_string(), ws_name.clone(), viewer.to_string()])
 		.args(slots)
-		.stdin(Stdio::null())
+		.stdin(lock)
 		.stdout(Stdio::null())
 		.stderr(Stdio::null())
 		.process_group(0)

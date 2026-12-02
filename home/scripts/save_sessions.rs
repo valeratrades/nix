@@ -98,7 +98,8 @@ struct Args {
 }
 
 /// `tmux_sessions.tsv`: `session_name\tsession_path` per tmux session; `claude_restore.tsv`: `session_name\tcwd\tsession_id\tlauncher\tdraft\trewind` per live tmux-hosted claude (`session_id` empty for one never prompted), `launcher` being the llm.fish function that started it (`cl`/`clm`/`clc`), `draft` being its unsubmitted input and `rewind` the prompt it sits rewound to, both with `\\`, `\n`, `\t` escaped.
-/// Both consumed by fish's `restore_sessions` on boot.
+/// `typst_restore.tsv`: see [`typst_setups`].
+/// All consumed by fish's `restore_sessions` on boot.
 fn main() -> miette::Result<()> {
     let args = Args::parse();
     let dry_run = args.dry_run;
@@ -114,13 +115,14 @@ fn main() -> miette::Result<()> {
     let state_dir = std::env::var("XDG_STATE_HOME").unwrap_or_else(|_| format!("{home}/.local/state"));
     let sessions_path = format!("{state_dir}/tmux_sessions.tsv");
     let path = format!("{state_dir}/claude_restore.tsv");
+    let typst_path = format!("{state_dir}/typst_restore.tsv");
 
     // A boot whose restore never ran through never saw the inventory's sessions, so recording now would erase them.
     let unit = run(Command::new("systemctl").args(["--user", "show", "-p", "Result", "-p", "ExecMainStartTimestampMonotonic", "claude-session-restore"]))?;
     let ran = !unit.lines().any(|l| l == "ExecMainStartTimestampMonotonic=0");
     let completed = unit.lines().any(|l| l == "Result=success" || l == "Result=exit-code"); // exit-code: ran to the end, only some entries were stale
     if !(ran && completed) {
-        println!("- WARN claude-session-restore did not complete this boot ({}); keeping {path} and {sessions_path} untouched", unit.trim().replace('\n', ", "));
+        println!("- WARN claude-session-restore did not complete this boot ({}); keeping {path}, {sessions_path} and {typst_path} untouched", unit.trim().replace('\n', ", "));
         return Ok(());
     }
 
@@ -131,7 +133,7 @@ fn main() -> miette::Result<()> {
         (Ok(out), Ok(sessions)) => (out, sessions),
         // a dead server most often died before the shutdown, so recording it would erase the working set
         (Err(e), _) | (_, Err(e)) => {
-            println!("- WARN tmux unreachable ({e}); keeping {path} and {sessions_path} untouched");
+            println!("- WARN tmux unreachable ({e}); keeping {path}, {sessions_path} and {typst_path} untouched");
             return Ok(());
         }
     };
@@ -140,6 +142,14 @@ fn main() -> miette::Result<()> {
     } else {
         write(&sessions_path, &sessions)?;
         println!("- INFO Recorded {} session(s) to {sessions_path}", sessions.lines().count());
+    }
+    match typst_setups() {
+        Ok(typst) if dry_run => println!("Dry run - would record typst_workspace setups to {typst_path}:\n{typst}"),
+        Ok(typst) => {
+            write(&typst_path, &typst)?;
+            println!("- INFO Recorded {} typst_workspace setup(s) to {typst_path}", typst.lines().count());
+        }
+        Err(e) => println!("- WARN could not list typst_workspace setups ({e}); keeping {typst_path} untouched"), // as with tmux: a shutdown from outside sway would otherwise erase them
     }
     let panes: Vec<(String, String, usize, (usize, usize))> = out
         .lines()
@@ -227,6 +237,85 @@ fn main() -> miette::Result<()> {
     Ok(())
 }
 
+/// `workspace\tsession\tpane\tdir` per typst_workspace setup some sway window shows, in tree order; `pane` is `window_index.pane_index`, both it and `session` empty outside tmux.
+/// A setup is its exec'd `fish -c e … typst#Watch() …`, alive as long as its nvim; one no window shows (its tab closed, its tmux session detached) is gone.
+fn typst_setups() -> Result<String, Error> {
+    let tree: serde_json::Value = serde_json::from_str(&run(Command::new("swaymsg").args(["-t", "get_tree"]))?).expect("swaymsg prints JSON");
+    fn leaves<'a>(n: &'a serde_json::Value, ws: &'a str, out: &mut Vec<(&'a str, u64)>) {
+        let ws = if n["type"] == "workspace" { n["name"].as_str().expect("sway names every workspace") } else { ws };
+        if let Some(pid) = n["pid"].as_u64() {
+            out.push((ws, pid));
+        }
+        for c in ["nodes", "floating_nodes"].iter().filter_map(|k| n[*k].as_array()).flatten() {
+            leaves(c, ws, out);
+        }
+    }
+    let mut windows = Vec::new();
+    leaves(&tree, "", &mut windows);
+    windows.retain(|(ws, _)| *ws != "__i3_scratch"); // hidden, so on no workspace to restore onto
+
+    let mut found = Vec::new();
+    for d in std::fs::read_dir("/proc").map_err(|e| Error::new_read("/proc".into(), e))? {
+        let d = d.map_err(|e| Error::new_read("/proc".into(), e))?;
+        let Ok(pid) = d.file_name().to_string_lossy().parse::<u64>() else {
+            continue; // not a process
+        };
+        let proc = |f: &str| PathBuf::from(format!("/proc/{pid}/{f}"));
+        let watch = b"typst#Watch()";
+        match std::fs::read(proc("cmdline")) {
+            Ok(c) if c.split(|&b| b == 0).next() == Some(b"fish") && c.windows(watch.len()).any(|w| w == watch) => {}
+            Ok(_) => continue,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue, // exited since listed
+            Err(e) => return Err(Error::new_read(proc("cmdline"), e)),
+        }
+        let (environ, cwd) = match (std::fs::read(proc("environ")), std::fs::read_link(proc("cwd"))) {
+            (Ok(e), Ok(w)) => (e, w),
+            (Err(e), _) | (_, Err(e)) if e.kind() == std::io::ErrorKind::NotFound => continue, // exited since listed
+            (Err(e), _) | (_, Err(e)) => return Err(Error::new_read(proc(""), e)),
+        };
+        let mut shown = ancestors(pid)?;
+        let env = |k: &str| environ.split(|&b| b == 0).find_map(|kv| kv.strip_prefix(format!("{k}=").as_bytes())).map(|v| String::from_utf8_lossy(v).into_owned());
+        let (session, pane) = match (env("TMUX"), env("TMUX_PANE")) {
+            (None, None) => (String::new(), String::new()),
+            (Some(tmux), Some(p)) => {
+                let socket = tmux.split(',').next().expect("split yields at least one piece");
+                let info = run(Command::new("tmux").args(["-S", socket, "display-message", "-p", "-t", &p, "#{session_name}\t#{window_index}.#{pane_index}"]))?;
+                let (session, pane) = info.trim_end().split_once('\t').expect("format string has two fields");
+                for c in run(Command::new("tmux").args(["-S", socket, "list-clients", "-t", &format!("={session}"), "-F", "#{client_pid}"]))?.lines() {
+                    shown.extend(ancestors(c.parse().unwrap_or_else(|e| panic!("tmux client_pid '{c}': {e}")))?);
+                }
+                (session.to_owned(), pane.to_owned())
+            }
+            (tmux, pane) => panic!("pid {pid}: TMUX={tmux:?} but TMUX_PANE={pane:?}; tmux sets both"),
+        };
+        let cwd = cwd.into_os_string().into_string().expect("cwd is UTF-8");
+        let at: Vec<usize> = (0..windows.len()).filter(|&i| shown.contains(&windows[i].1)).collect();
+        match at[..] {
+            [] => {}
+            [i] => found.push((i, format!("{}\t{session}\t{pane}\t{cwd}\n", windows[i].0))),
+            _ => println!("- WARN typst_workspace in {cwd} shows in {} windows, so which is its own is not told and it is not recorded", at.len()),
+        }
+    }
+    found.sort();
+    Ok(found.into_iter().map(|(_, line)| line).collect())
+}
+
+/// `pid` and its ancestors, up to before init
+fn ancestors(mut pid: u64) -> Result<Vec<u64>, Error> {
+    let mut chain = Vec::new();
+    while pid > 1 {
+        let path = PathBuf::from(format!("/proc/{pid}/stat"));
+        let stat = match std::fs::read_to_string(&path) {
+            Ok(s) => s,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => break, // exited mid-walk, and what it showed with it
+            Err(e) => return Err(Error::new_read(path, e)),
+        };
+        chain.push(pid);
+        let ppid = stat.rsplit_once(')').expect("stat wraps comm in parens").1.split_whitespace().nth(1).expect("ppid follows state");
+        pid = ppid.parse().unwrap_or_else(|e| panic!("{}: ppid '{ppid}': {e}", path.display()));
+    }
+    Ok(chain)
+}
 
 fn border(r: &str) -> bool {
     r.starts_with('─') && r.ends_with('─') // may carry the session name mid-line
