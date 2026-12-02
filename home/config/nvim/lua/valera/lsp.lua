@@ -413,6 +413,28 @@ vim.lsp.config('leanls', {
 })
 -- no `vim.lsp.enable('leanls')`: lean.nvim enables it on load; enabling earlier caches a resolution made before its `lsp/leanls.lua` is on rtp (no `cmd`)
 
+-- lean.nvim keeps a tab's infoview open after its last lean window shows something else
+vim.api.nvim_create_autocmd({ "BufWinEnter", "WinClosed" }, {
+	callback = function()
+		vim.schedule(function() -- WinClosed fires before the window is gone
+			if not package.loaded["lean.infoview"] then return end
+			local infoview = require("lean.infoview")
+			local iv = infoview.get_current_infoview()
+			if not iv then return end
+			local has_lean = vim.iter(vim.api.nvim_tabpage_list_wins(0)):any(function(w)
+				return vim.api.nvim_win_get_config(w).relative == "" and vim.bo[vim.api.nvim_win_get_buf(w)].filetype == "lean"
+			end)
+			if not has_lean and iv.window then
+				infoview.close()
+				vim.t.lean_infoview_autoclosed = true
+			elseif has_lean and vim.t.lean_infoview_autoclosed then
+				vim.t.lean_infoview_autoclosed = nil
+				infoview.open()
+			end
+		end)
+	end,
+})
+
 -- Rust configuration
 local function codelldb_adapter()
 	local extension_path = vim.env.HOME .. '/.vscode/extensions/vadimcn.vscode-lldb-1.10.0/'
