@@ -53,7 +53,7 @@ bindgesture hold nop
 # Recovery: 3-finger swipe up on touchpad re-enables (kb itself can't be used while disabled).
 bindsym $mod+Shift+backslash input type:keyboard events disabled; exec notify-send "Keyboard disabled" "3-finger swipe up on touchpad to re-enable"
 bindsym $mod+backslash input type:keyboard events enabled
-bindsym $mod+Shift+slash exec ~/.config/sway/show_mod_binds.sh
+bindsym $mod+Shift+Y exec ~/.config/sway/show_mod_binds.sh
 bindgesture swipe:3:up input type:keyboard events enabled
 
 # # Autostart
@@ -338,8 +338,8 @@ bindsym $mod+Ctrl+Shift+w exec "wallpaper_carousel circle -b"
 # Usage: enter mode, optionally press w/g to pick driver, then hold space to record.
 mode "speech" {
 	# Switch driver without exiting mode
-	bindsym w exec ~/.config/sway/speech-set-driver.sh whisper
-	bindsym g exec ~/.config/sway/speech-set-driver.sh gpt4o
+	bindsym w exec ~/.config/sway/speech-engines.sh whisper
+	bindsym g exec ~/.config/sway/speech-engines.sh gpt-4o-transcribe
 
 	# Hold space to record; release to transcribe + type result
 	# bindcode 65 = spacebar; --no-repeat prevents repeat-fire while held; --release fires on key-up
@@ -354,7 +354,7 @@ mode "speech" {
 	bindsym q exec $switch_out
 }
 # q means nothing, we ran out of letters
-bindsym $mod+q exec "swaymsg mode speech && eww --no-daemonize update sway_mode='speech (w=whisper,g=gpt4o,hold_space=record)'"
+bindsym $mod+q exec "swaymsg mode speech && eww --no-daemonize update sway_mode='speech (w=whisper,g=gpt4o,hold_space=record)' && ~/.config/sway/speech-engines.sh"
 
 bindsym $mod+d exec xdg-open "$HOME/Downloads/$(ls -t ~/Downloads | head -n 1)"
 bindsym $mod+Ctrl+i exec xdg-open ~/tmp/Screenshots/"$(ls -t ~/tmp/Screenshots | head -n 1)"

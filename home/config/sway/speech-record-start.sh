@@ -1,23 +1,20 @@
 #!/usr/bin/env bash
-# speech-record-start.sh — start recording audio for STT
+# speech-record-start.sh — on space press in speech mode
 export PATH="$HOME/.nix-profile/bin:$PATH"
-# Triggered on spacebar press while in speech mode.
-
 LOG=/tmp/stt.log
-echo "[$(date -Is)] start script triggered" >> "$LOG"
+REC=/tmp/speech_rec.current # "<arecord pid> <wav path>"
+DIR=$HOME/.local/state/speech # a recording stays here until it is typed out
+mkdir -p "$DIR"
+echo "[$(date -Is)] start" >> "$LOG"
 
-AUDIO=/tmp/speech_rec.wav
-PID_FILE=/tmp/speech_rec.pid
-
-# Kill any stale recording process
-if [ -f "$PID_FILE" ]; then
-    kill "$(cat "$PID_FILE")" 2>/dev/null || true
-    rm -f "$PID_FILE"
+if [ -f "$REC" ]; then
+	read -r PID STALE < "$REC"
+	kill "$PID" 2>/dev/null # its release was missed; arecord may be gone already
+	notify-send -u critical -t 0 "🎤 Speech STT" "A recording was never transcribed, kept: $STALE"
 fi
-rm -f "$AUDIO"
 
-# Start recording: 16kHz mono WAV (optimal for whisper)
+AUDIO="$DIR/$(date +%Y%m%d-%H%M%S-%N).wav"
 arecord -r 16000 -c 1 -f S16_LE -t wav "$AUDIO" 2>>"$LOG" &
-echo $! > "$PID_FILE"
-eww --no-daemonize update speech_recording=true
-echo "[$(date -Is)] recording started, pid=$(cat $PID_FILE)" >> "$LOG"
+echo "$! $AUDIO" > "$REC"
+~/.config/sway/speech-bar.sh '.rec = true'
+echo "[$(date -Is)] recording: $AUDIO" >> "$LOG"

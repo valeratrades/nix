@@ -8,7 +8,7 @@
 (defvar zoom 1)
 (defvar todo_timer "None")
 (defvar sway_mode "default")
-(defvar speech_recording "false")
+(defvar speech_recording '{"rec":false,"busy":"","since":0,"until":0,"down":"","why":""}')
 (defvar cargo_compiling "false")
 (defvar timer "")
 (defvar screenshot_timer "")
@@ -80,8 +80,16 @@
 (defwidget speech_recording []
 	(box
 		:class "error"
-		:visible {speech_recording == "true"}
-		"●REC"
+		:space-evenly false
+		:visible {speech_recording.rec || speech_recording.busy != "" || (speech_recording.down != "" && matches(sway_mode, "^speech"))}
+		:tooltip {speech_recording.why}
+		(label :visible {speech_recording.rec} :text "●REC")
+		(label
+			:class "white"
+			:visible {speech_recording.busy != ""}
+			:text {speech_recording.until > EWW_TIME ? "⏳${speech_recording.busy} ~${round(speech_recording.until - EWW_TIME, 0)}s" : "⏳${speech_recording.busy} ${round(EWW_TIME - speech_recording.since, 0)}s"}
+		)
+		(label :visible {speech_recording.down != "" && matches(sway_mode, "^speech")} :text {speech_recording.down})
 	)
 )
 

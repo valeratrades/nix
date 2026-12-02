@@ -1,73 +1,64 @@
 #!/usr/bin/env bash
-# speech-record-stop.sh — stop recording, transcribe, type result
+# speech-record-stop.sh — on space release in speech mode: transcribe, type, and only then drop the recording
 export PATH="$HOME/.nix-profile/bin:$PATH"
 export WAYLAND_DISPLAY="${WAYLAND_DISPLAY:-wayland-1}"
-# Triggered on spacebar release while in speech mode.
-
 LOG=/tmp/stt.log
-echo "[$(date -Is)] stop script triggered" >> "$LOG"
-
-AUDIO=/tmp/speech_rec.wav
-PID_FILE=/tmp/speech_rec.pid
+REC=/tmp/speech_rec.current
 DRIVER_FILE=/tmp/speech_stt_driver
-MODEL_DIR=$HOME/.local/share/whisper-cpp/models
+echo "[$(date -Is)] stop" >> "$LOG"
 
-# Stop recording
-if [ -f "$PID_FILE" ]; then
-    kill "$(cat "$PID_FILE")" 2>/dev/null || true
-    rm -f "$PID_FILE"
+~/.config/sway/speech-bar.sh '.rec = false'
+if [ ! -f "$REC" ]; then
+	echo "[$(date -Is)] no recording in progress" >> "$LOG"
+	exit 0
 fi
-eww --no-daemonize update speech_recording=false
+read -r PID AUDIO < "$REC"
+rm -f "$REC"
+kill "$PID"
+while kill -0 "$PID" 2>/dev/null; do sleep 0.05; done # arecord writes the wav header on exit
 
-# Give arecord a moment to flush/close the file
-sleep 0.3
-
-if [ ! -f "$AUDIO" ] || [ ! -s "$AUDIO" ]; then
-    echo "[$(date -Is)] no audio file" >> "$LOG"
-    notify-send -t 2000 "🎤 Speech STT" "No audio captured"
-    exit 0
-fi
-
-echo "[$(date -Is)] audio size: $(stat -c%s "$AUDIO") bytes" >> "$LOG"
-
-DRIVER=$(cat "$DRIVER_FILE" 2>/dev/null || echo "whisper")
-echo "[$(date -Is)] driver: $DRIVER" >> "$LOG"
-notify-send -t 6000 -u low "🔄 Transcribing..." "driver: $DRIVER"
-
-TEXT=""
-
-if [ "$DRIVER" = "whisper" ]; then
-    MODEL="$MODEL_DIR/ggml-base.en.bin"
-
-    if [ ! -f "$MODEL" ]; then
-        mkdir -p "$MODEL_DIR"
-        notify-send -t 15000 "🎤 Speech STT" "Downloading whisper base.en model (~150MB)..."
-        whisper-cpp-download-ggml-model base.en "$MODEL_DIR"
-    fi
-
-    TEXT=$(whisper-cli -m "$MODEL" -f "$AUDIO" -np -nt 2>>"$LOG" \
-        | sed 's/^\s*//' | tr -d '\n')
-
-else
-    OPENAI_API_KEY=${OPENAI_API_KEY:-$(cat "$HOME/.config/sops-nix/secrets/ai/env/OPENAI_API_KEY")}
-
-    RESP=$(curl -sf "https://api.openai.com/v1/audio/transcriptions" \
-        -H "Authorization: Bearer ${OPENAI_API_KEY}" \
-        -F "file=@${AUDIO}" \
-        -F "model=gpt-4o-transcribe" \
-        -F "language=en" 2>>"$LOG")
-    echo "[$(date -Is)] api response: $RESP" >> "$LOG"
-    TEXT=$(echo "$RESP" | python3 -c "import sys,json; d=json.load(sys.stdin); print(d.get('text',''), end='')" 2>>"$LOG" || true)
+SIZE=$(stat -c%s "$AUDIO" 2>/dev/null || echo 0)
+echo "[$(date -Is)] audio: $AUDIO, $SIZE bytes" >> "$LOG"
+if [ "$SIZE" -lt 3244 ]; then # header + 0.1s: a tap, no speech in it
+	rm -f "$AUDIO"
+	notify-send -t 2000 "🎤 Speech STT" "Too short, nothing recorded"
+	exit 0
 fi
 
-echo "[$(date -Is)] transcribed: '$TEXT'" >> "$LOG"
+DRIVER=$(cat "$DRIVER_FILE" 2>/dev/null || echo whisper) # no driver file: nothing picked since boot, and whisper is the default
+SECS=$(awk "BEGIN { print ($SIZE - 44) / 32000 }") # 16 kHz mono s16
+ERR=$AUDIO.err
+trap "~/.config/sway/speech-bar.sh '.busy = \"\"'" EXIT # every exit comes after the text is typed or the failure is reported
+transcribe() {
+	local rate=$HOME/.local/state/speech/$1.rate # seconds taken per second of audio, last time
+	local start until text
+	start=$(date +%s.%N)
+	until=0
+	[ -f "$rate" ] && until=$(awk "BEGIN { printf \"%.1f\", $start + $SECS * $(cat "$rate") }")
+	~/.config/sway/speech-bar.sh '.busy = $e | .since = $s | .until = $u' --arg e "$1" --argjson s "$start" --argjson u "$until"
+	text=$(ask_llm --transcribe "$AUDIO" --transcriber "$1" 2>"$ERR") || return 1
+	awk "BEGIN { print ($(date +%s.%N) - $start) / $SECS }" > "$rate"
+	printf '%s' "$text" | sed 's/^\s*//' | paste -sd ' ' # whisper gives a line per segment, and a typed newline is Enter
+}
+# a remote failure retries on whisper: the probe on entering the mode can be stale, and a kept wav nobody re-runs is speech lost all the same
+for ENGINE in "$DRIVER" whisper; do
+	TEXT=$(transcribe "$ENGINE") && break
+	cat "$ERR" >> "$LOG"
+	WHY=$(sed -n '/^Error:/,$p' "$ERR")
+	if [ "$ENGINE" = whisper ]; then
+		notify-send -u critical -t 0 "🎤 Speech STT" "whisper failed. Recording kept: $AUDIO"$'\n'"$WHY"
+		exit 1
+	fi
+	notify-send -u critical -t 8000 "🎤 Speech STT" "$ENGINE failed, transcribing locally; driver: whisper"$'\n'"$WHY"
+	echo whisper > "$DRIVER_FILE"
+	~/.config/sway/speech-engines.sh &
+done
+rm -f "$ERR"
+echo "[$(date -Is)] $ENGINE: '$TEXT'" >> "$LOG"
 
-# Clean up audio file
+if ! wtype -- "$TEXT" 2>>"$LOG"; then
+	printf '%s\n' "$TEXT" > "$AUDIO.txt"
+	notify-send -u critical -t 0 "🎤 Speech STT" "wtype failed. Transcript kept: $AUDIO.txt"
+	exit 1
+fi
 rm -f "$AUDIO"
-
-# Type the result into the focused window
-if [ -n "$TEXT" ]; then
-    wtype "$TEXT" 2>>"$LOG" || notify-send -t 3000 "🎤 STT" "wtype failed — check /tmp/stt.log"
-else
-    notify-send -t 2000 "🎤 Speech STT" "No transcription result"
-fi
