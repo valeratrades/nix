@@ -479,14 +479,13 @@ function restore_sessions
 			set failed 1
 			continue
 		end
-		set -l keys '<Cmd>Persisted load<CR><Cmd>Persisted start<CR>' # what `<space>sel` runs
-		contains -- $pane $typst_panes; and set keys '<Cmd>qa!<CR>' # typst_workspace takes the pane over
-		if not timeout 5 nvim --server $sock --remote-send $keys
-			echo "restore_sessions: $pane — nvim took no keys: $keys" >&2
+		contains -- $pane $typst_panes; and continue # typst_workspace takes the pane over, quitting this nvim below
+		if not timeout 5 nvim --server $sock --remote-send '<Cmd>Persisted load<CR><Cmd>Persisted start<CR>' # what `<space>sel` runs
+			echo "restore_sessions: $pane — nvim took no keys, its session not loaded" >&2
 			set failed 1
 			continue
 		end
-		echo "restore_sessions: $pane ← $keys"
+		echo "restore_sessions: $pane ← nvim session"
 	end
 
 	# one at a time, in recorded order: each joins its workspace as the last tab, seeing the ones before it
@@ -497,14 +496,20 @@ function restore_sessions
 		set -l open "cd "(string escape -- $dir)"; and typst_workspace --tab "(string escape -- $ws)
 		set -l term $open
 		if test -n "$pane"
+			if test (tmux display-message -p -t $pane '#{pane_current_command}') = nvim # the one `cs -t` started, or a previous restore loaded a session into
+				echo "restore_sessions: $pane — quitting its nvim for typst_workspace"
+				set -l tui (pgrep -P (tmux display-message -p -t $pane '#{pane_pid}') -x nvim)
+				set -l server (test -n "$tui"; and pgrep -P $tui -x nvim)
+				nvim --server $XDG_RUNTIME_DIR/nvim.$server.0 --remote-send '<Cmd>qa<CR>' # `<Cmd>`, as typed keys go through the user's mappings; not `qa!`: one holding edits stays, and is reported below
+			end
 			set -l waited 0
-			while test (tmux display-message -p -t $pane '#{pane_current_command}') != fish # free once the nvim `cs -t` started has quit
-				test $waited -ge 40; and break
+			while test (tmux display-message -p -t $pane '#{pane_current_command}') != fish
+				test $waited -ge 20; and break
 				sleep 0.5
 				set waited (math $waited + 1)
 			end
-			if test $waited -ge 40
-				echo "restore_sessions: $pane — shell never came free, typst_workspace in $dir not reopened" >&2
+			if test $waited -ge 20
+				echo "restore_sessions: $pane — still running "(tmux display-message -p -t $pane '#{pane_current_command}')", typst_workspace in $dir not reopened" >&2
 				set failed 1
 				continue
 			end
