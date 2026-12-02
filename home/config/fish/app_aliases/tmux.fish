@@ -479,7 +479,10 @@ function restore_sessions
 			set failed 1
 			continue
 		end
-		contains -- $pane $typst_panes; and continue # typst_workspace takes the pane over, quitting this nvim below
+		if contains -- $pane $typst_panes # typst_workspace takes the pane over
+			timeout 5 nvim --server $sock --remote-send '<Cmd>qa<CR>' # `<Cmd>`, as typed keys go through the user's mappings; one that does not quit is reported below
+			continue
+		end
 		if not timeout 5 nvim --server $sock --remote-send '<Cmd>Persisted load<CR><Cmd>Persisted start<CR>' # what `<space>sel` runs
 			echo "restore_sessions: $pane — nvim took no keys, its session not loaded" >&2
 			set failed 1
@@ -496,12 +499,6 @@ function restore_sessions
 		set -l open "cd "(string escape -- $dir)"; and typst_workspace --tab "(string escape -- $ws)
 		set -l term $open
 		if test -n "$pane"
-			if test (tmux display-message -p -t $pane '#{pane_current_command}') = nvim # the one `cs -t` started, or a previous restore loaded a session into
-				echo "restore_sessions: $pane — quitting its nvim for typst_workspace"
-				set -l tui (pgrep -P (tmux display-message -p -t $pane '#{pane_pid}') -x nvim)
-				set -l server (test -n "$tui"; and pgrep -P $tui -x nvim)
-				nvim --server $XDG_RUNTIME_DIR/nvim.$server.0 --remote-send '<Cmd>qa<CR>' # `<Cmd>`, as typed keys go through the user's mappings; not `qa!`: one holding edits stays, and is reported below
-			end
 			set -l waited 0
 			while test (tmux display-message -p -t $pane '#{pane_current_command}') != fish
 				test $waited -ge 20; and break
