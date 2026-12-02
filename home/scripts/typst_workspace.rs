@@ -123,7 +123,7 @@ fn children(n: &Value) -> Vec<&Value> {
 
 enum Event {
 	Subscribed,
-	Window { id: i64, name: String, new: bool },
+	Window { id: i64, pid: i64, name: String, new: bool },
 }
 
 /// A live `window` + `tick` subscription. `tick` is subscribed only for its
@@ -148,9 +148,9 @@ impl Watch {
 			for line in BufReader::new(out).lines().map_while(std::io::Result::ok) {
 				let Ok(v) = serde_json::from_str::<Value>(&line) else { continue };
 				let ev = if v["change"] == "new" || v["change"] == "title" {
-					let Some(id) = v["container"]["id"].as_i64() else { continue };
+					let (Some(id), Some(pid)) = (v["container"]["id"].as_i64(), v["container"]["pid"].as_i64()) else { continue };
 					let name = v["container"]["name"].as_str().unwrap_or_default().to_owned(); // untitled yet; a `title` event follows
-					Event::Window { id, name, new: v["change"] == "new" }
+					Event::Window { id, pid, name, new: v["change"] == "new" }
 				} else if v.get("first").is_some() {
 					Event::Subscribed
 				} else {
@@ -171,21 +171,6 @@ impl Watch {
 		}
 	}
 
-	fn drain(&self) {
-		while self.rx.try_recv().is_ok() {}
-	}
-
-	fn next_window(&self, timeout: Duration) -> Option<i64> {
-		let deadline = Instant::now() + timeout;
-		loop {
-			match self.rx.recv_timeout(deadline.saturating_duration_since(Instant::now())) {
-				Ok(Event::Window { id, new: true, .. }) => return Some(id),
-				Ok(_) => continue,
-				Err(_) => return None,
-			}
-		}
-	}
-
 	/// Launches via `swaymsg exec` so sway owns the process: spawning it ourselves
 	/// would leave it parented to the nvim we are about to exec into, holding that
 	/// terminal's stdio and its controlling tty.
@@ -193,13 +178,27 @@ impl Watch {
 	/// sway drops a new window wherever focus happens to be, so the window is placed
 	/// afterwards by `move to mark` rather than by focusing `anchor` beforehand — a
 	/// workspace switch mid-run then costs a flicker instead of the whole layout.
+	///
+	/// The window is told apart by pid: any app mapping meanwhile (a browser at boot) would otherwise be taken for it.
 	fn open(&self, anchor: i64, target: &str) -> Result<i64> {
 		mark(anchor)?;
-		self.drain();
-		cmd(&format!("exec {target}"))?;
-		let id = self
-			.next_window(SPAWN_TIMEOUT)
-			.ok_or_else(|| miette!("no window appeared for `{target}` within {}s", SPAWN_TIMEOUT.as_secs()))?;
+		let pid_file = PathBuf::from(std::env::var_os("XDG_RUNTIME_DIR").ok_or_else(|| miette!("XDG_RUNTIME_DIR is unset"))?).join(format!("typst_workspace.{}.pid", std::process::id()));
+		match std::fs::remove_file(&pid_file) {
+			Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(miette!("cannot clear {}: {e}", pid_file.display())),
+			_ => {}
+		}
+		// sway runs it under `sh -c`, whose pid the `exec` hands to the window; sway unescapes `$$$$` to `$$`, and `;` would end its command
+		cmd(&format!("exec echo $$$$ >{} && exec {target}", sh_quote(&pid_file)))?;
+		let deadline = Instant::now() + SPAWN_TIMEOUT;
+		let id = loop {
+			match self.rx.recv_timeout(deadline.saturating_duration_since(Instant::now())) {
+				// unreadable: our sh has not run yet, so the window is someone else's
+				Ok(Event::Window { id, pid, new: true, .. }) if std::fs::read_to_string(&pid_file).is_ok_and(|s| s.trim() == pid.to_string()) => break id,
+				Ok(_) => continue,
+				Err(_) => return Err(miette!("no window appeared for `{target}` within {}s", SPAWN_TIMEOUT.as_secs())),
+			}
+		};
+		std::fs::remove_file(&pid_file).map_err(|e| miette!("cannot remove {}: {e}", pid_file.display()))?;
 		cmd(&format!("[con_id={id}] move container to mark {MARK}"))?;
 		Ok(id)
 	}
