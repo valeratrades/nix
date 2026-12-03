@@ -51,6 +51,15 @@
             "command": "$HOME/.claude/hooks/no_tmp_target.py"
           }
         ]
+      },
+      {
+        "matcher": "^(Bash|Write|Edit)$",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "$HOME/.claude/hooks/no_agents_md.py"
+          }
+        ]
       }
     ],
     "PermissionRequest": [
