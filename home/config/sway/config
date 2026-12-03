@@ -159,6 +159,7 @@ mode "monitors" {
 
 	# university/projector mode: 1080p, all workspaces to external
 	bindsym u exec "$switch_out && swaymsg 'output HDMI-A-1 mode 1920x1080@60Hz pos 0 0; output eDP-1 pos 0 1080; output eDP-2 pos 0 1080'"
+	bindsym p exec "$switch_out && $sway_root/presentation.sh"
 
 	bindsym $mod+Period exec $switch_out
 	bindsym $mod+c exec $switch_out
@@ -166,7 +167,7 @@ mode "monitors" {
 	bindsym Escape exec $switch_out
 	bindsym q exec $switch_out
 }
-bindsym $mod+Period exec "swaymsg mode monitors && eww --no-daemonize update sway_mode='monitors (a=all,s=laptop,t=toggle_ext,u=projector)'"
+bindsym $mod+Period exec "swaymsg mode monitors && eww --no-daemonize update sway_mode='monitors (a=all,s=laptop,t=toggle_ext,u=projector,p=mirror_laptop)'"
 
 set $resize_centered $sway_root/resize_centered.sh
 set $fallback_wallpaper $sway_root/wallpapers/333333.png

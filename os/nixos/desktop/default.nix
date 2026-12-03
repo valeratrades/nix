@@ -66,6 +66,7 @@
         networkmanagerapplet
         rofi
         swappy
+        wl-mirror
       ]
 
       # AI
