@@ -22,7 +22,7 @@ mod utils;
 /// Priority order (highest to lowest):
 /// 1. dbg - debug markers (comment_prefix immediately followed by "dbg")
 /// 2. TEST - test markers (comment_prefix immediately followed by "TEST")
-/// 3. TODO - sorted by number of '!' signs (descending)
+/// 3. TODO, `todo!(`, `sorry` (Lean anywhere, Typst inside `$..$` only) - sorted by number of '!' signs (descending)
 /// 4. DEPRECATE - deprecation markers (lowest priority)
 ///
 /// Note: To prevent a line containing "TODO" from being parsed as a TODO comment,
@@ -104,7 +104,7 @@ fn find_todo_impl() {
 	// Only match TODO followed by :, !, space, or end of line (not part of identifier like TODO_MOCK_STATE)
 	if let Ok(output) = Command::new("sh")
 		.arg("-c")
-		.arg(r#"rg --line-number -e "TODO[!: \n]" -e "TODO$" | awk -F: -v OFS=: '{match($0, /TODO!+/); count=RLENGTH-4; if(count<0) count=0; print count, $0}'"#)
+		.arg(r#"rg --line-number -e "TODO[!: \n]" -e "TODO$" -e "\btodo!\(" | awk -F: -v OFS=: '{match($0, /TODO!+/); count=RLENGTH-4; if(count<0) count=0; print count, $0}'"#)
 		.output()
 	{
 		if output.status.success() {
@@ -119,6 +119,63 @@ fn find_todo_impl() {
 						lnum: parts[2].parse().unwrap_or(0),
 						text: parts[3].to_string(),
 					});
+				}
+			}
+		}
+	}
+
+	if let Ok(output) = Command::new("rg").args(["--line-number", "-w", "-g", "*.lean", "-e", "sorry"]).output() {
+		if output.status.success() {
+			let stdout = String::from_utf8_lossy(&output.stdout);
+			for line in stdout.lines() {
+				let parts: Vec<&str> = line.splitn(3, ':').collect();
+				if parts.len() >= 3 {
+					entries.push(QfEntry {
+						priority: 0,
+						filename: parts[0].to_string(),
+						lnum: parts[1].parse().unwrap_or(0),
+						text: parts[2].to_string(),
+					});
+				}
+			}
+		}
+	}
+
+	// Typst prose "sorry" is English; only the math-mode one is a placeholder
+	if let Ok(output) = Command::new("rg").args(["-l", "-w", "-g", "*.typ", "-e", "sorry"]).output() {
+		if output.status.success() {
+			let stdout = String::from_utf8_lossy(&output.stdout);
+			for path in stdout.lines() {
+				let content = match fs::read_to_string(path) {
+					Ok(c) => c,
+					Err(e) => {
+						api::err_writeln(&format!("find_todo: reading {path}: {e}"));
+						continue;
+					}
+				};
+				let lines: Vec<&str> = content.lines().collect();
+				let bytes = content.as_bytes();
+				let is_ident = |b: u8| b.is_ascii_alphanumeric() || b == b'_';
+				// shortcut: `$` inside comments/strings/raw blocks flips parity too; upgrade to a typst parser if that bites
+				let (mut in_math, mut lnum, mut i) = (false, 1_usize, 0_usize);
+				while i < bytes.len() {
+					match bytes[i] {
+						b'\\' if bytes.get(i + 1).is_some_and(|&b| b != b'\n') => i += 1,
+						b'\n' => lnum += 1,
+						b'$' => in_math = !in_math,
+						b's' if in_math
+							&& bytes[i..].starts_with(b"sorry")
+							&& (i == 0 || !is_ident(bytes[i - 1]))
+							&& bytes.get(i + 5).is_none_or(|&b| !is_ident(b)) =>
+							entries.push(QfEntry {
+								priority: 0,
+								filename: path.to_string(),
+								lnum: lnum as i64,
+								text: lines[lnum - 1].to_string(),
+							}),
+						_ => {}
+					}
+					i += 1;
 				}
 			}
 		}
