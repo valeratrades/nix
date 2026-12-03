@@ -13,7 +13,8 @@ Workspace | Uses
 0 | tmp (monitoring logs)
 
 ## outputs
-Laptop panel is `$output_laptop = "eDP-1" "eDP-2"`; position, dpms and workspace rules match whichever exists.
+Laptop panel is `$output_laptop = "eDP-1" "eDP-2"`; dpms and workspace rules match whichever exists.
+Scale and position: `output_layout.sh`.
 The number isn't stable: on hybrid-GPU laptops both drivers expose an `eDP` connector, and the kernel numbers them in driver probe order, which races per boot (nvidia first → panel on amdgpu becomes `eDP-2`).
 
 Symptom when it misses: laptop placed to the right of the monitor instead of below it, ws 4/5/8/9 on the wrong screen.

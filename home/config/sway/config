@@ -157,8 +157,6 @@ mode "monitors" {
 
 	bindsym t exec "$switch_out && swaymsg 'output $output_monitor toggle'"
 
-	# university/projector mode: 1080p, all workspaces to external
-	bindsym u exec "$switch_out && swaymsg 'output HDMI-A-1 mode 1920x1080@60Hz pos 0 0; output eDP-1 pos 0 1080; output eDP-2 pos 0 1080'"
 	bindsym p exec "$switch_out && $sway_root/presentation.sh"
 
 	bindsym $mod+Period exec $switch_out
@@ -167,7 +165,7 @@ mode "monitors" {
 	bindsym Escape exec $switch_out
 	bindsym q exec $switch_out
 }
-bindsym $mod+Period exec "swaymsg mode monitors && eww --no-daemonize update sway_mode='monitors (a=all,s=laptop,t=toggle_ext,u=projector,p=mirror_laptop)'"
+bindsym $mod+Period exec "swaymsg mode monitors && eww --no-daemonize update sway_mode='monitors (a=all,s=laptop,t=toggle_ext,p=mirror_laptop)'"
 
 set $resize_centered $sway_root/resize_centered.sh
 set $fallback_wallpaper $sway_root/wallpapers/333333.png
@@ -308,26 +306,7 @@ bindcode $mod+Shift+34 output eDP-1 dpms off, output eDP-2 dpms off
 #bindcode $mod+Control+34 exec ~/.config/sway/toggle_screen.sh DP-1
 
 # # Outputs
-
-#HACK: sway changed something recently, so scaling doesn't work properly. TODO: update back when it is fixed. (2025/07/29)
-# should be
-# these are scaled by 1/0.73684 (which is the current `scale` on the large monitor screen)
-#NB: anything but `0 0` will break `wine`
-#output $output_monitor pos 0 0 scale 0.75
-#output $output_laptop pos 560 1466
-#NB: for laptop monitor, want: y = monitor_height / monitor_scale, x = (monitor_width / monitor_scale - laptop_width) / 2
-
-## with 0.75 scale: {{{
-#output $output_monitor pos 0 0 scale 0.75
-#output $output_laptop pos 0 1440
-##,}}}
-
-# with 1.0 scale: {{{
-## atm the only reason I'm using this is - chrome-based browsers are having trouble resizing with my current setup
-output $output_monitor pos 320 0 scale 1
-output eDP-1 pos 0 1080
-output eDP-2 pos 0 1080
-#,}}}
+exec_always $sway_root/output_layout.sh
 
 exec_always "sh -c -- pkill -f 'todo monitor'; todo monitor"
 

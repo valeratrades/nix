@@ -12,11 +12,12 @@ focused=$(swaymsg -t get_workspaces | jq -r '.[] | select(.focused).name')
 
 if [ -e "$state" ]; then
 	pkill -x wl-mirror || true # already closed by hand
-	swaymsg reload >/dev/null # brings back configured workspace->output rules and output positions
-	while read -r ws; do
+	mapfile -t moved <"$state"
+	rm "$state" # before reload, so output_layout.sh restarted by it lays outputs out again
+	swaymsg reload >/dev/null # brings back configured workspace->output rules
+	for ws in "${moved[@]}"; do
 		swaymsg "workspace $ws; move workspace to output $ext" >/dev/null
-	done <"$state"
-	rm "$state"
+	done
 	[ "$focused" = presentation ] || swaymsg "workspace $focused" >/dev/null
 	exit 0
 fi
