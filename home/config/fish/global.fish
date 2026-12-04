@@ -47,7 +47,7 @@ function cs
 
     if set -q _flag_t
         if test (count $argv) -gt 0
-            direnv deny "$argv[1]"
+            env -C "$argv[1]" direnv status | string match -q 'Found RC path *'; and direnv deny "$argv[1]"
             cd "$argv[1]" || return 1
         end
         if set -q _flag_m
@@ -75,7 +75,7 @@ function cs
             cd "$argv" || return 1
         end
 
-        if set -q _flag_a
+        if set -q _flag_a; and direnv status | string match -q 'Found RC path *'
             direnv allow
         end
         source "./.local.fish" > /dev/null 2>&1 || true
