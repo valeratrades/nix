@@ -44,14 +44,13 @@ in
     # `{nix,flake}-profile*` also matches `flake-tmp-profile.*`, deleting the tmp profile before its GC root is made.
     #WAIT: https://github.com/nix-community/nix-direnv/issues/546
     #WAIT: https://github.com/direnv/direnv/issues/1181
-    # Both `-eq 1` guards end in `_nix_import_env "$profile_rc"` without consulting `profile_missing`, so a cache
-    # whose closure was GC'd still gets sourced, replaying a shellHook of dangling store paths. Staleness may be
-    # ignored, absence must rebuild.
-    # Under manual reload the watched-files staleness scan and the watches themselves are skipped: their only
-    # consumer there is the out-of-date warning. `dirr` deletes the .rc, which rebuilds via profile_rc_missing.
+    # Staleness is the watched files' content against `<profile>.digest`, not their mtime against the .rc: a checkout,
+    # rebase or `touch` changes no content, so it costs no re-evaluation.
+    # The eval-failure fallback sources the old .rc without consulting `profile_missing`, so a cache whose closure was
+    # GC'd would replay a shellHook of dangling store paths. Staleness may fall back, absence must rebuild.
     # A failed load (e.g. v_flakes' generation guard) keeps no `watch_file` — not even the .rc — so the reload
     # touches .envrc, the one file direnv still watches, for open shells to pick the rebuilt cache up.
-    # Force has to rebuild on its own: `_nix_refresh_gcroots` touches the .rc on every load, so no watched file is ever newer.
+    # Force has to rebuild on its own: unchanged content never invalidates.
     nix-direnv = base.nix-direnv.overrideAttrs (old: {
       # ahead of resholve, so commands introduced here get resolved too
       preFixup = ''
@@ -61,10 +60,24 @@ in
           --replace-fail '_nix_direnv_force_reload=1 direnv exec "$PWD" true' '_nix_direnv_force_reload=1 direnv exec "$PWD" true
 touch "$PWD/.envrc"' \
           --replace-fail '_nix build --out-link "$symlink" "$storepath"' '_nix build --out-link "$symlink" "$(readlink -f "$storepath")"' \
-          --replace-fail 'if [[ $_nix_direnv_manual_reload -eq 1 && -z ''${_nix_direnv_force_reload-} ]]; then' 'if [[ $_nix_direnv_manual_reload -eq 1 && $profile_missing -eq 0 && $profile_rc_missing -eq 0 && -z ''${_nix_direnv_force_reload-} ]]; then' \
           --replace-fail 'if [[ $_nix_direnv_allow_fallback -eq 1 ]]; then' 'if [[ $_nix_direnv_allow_fallback -eq 1 && $profile_missing -eq 0 && $profile_rc_missing -eq 0 ]]; then' \
-          --replace-fail '  _nix_direnv_watches watches' '  [[ $_nix_direnv_manual_reload -eq 1 && -z ''${_nix_direnv_force_reload-} ]] || _nix_direnv_watches watches' \
-          --replace-fail '  watch_file "''${files_to_watch[@]}"' '  [[ $_nix_direnv_manual_reload -eq 1 && -z ''${_nix_direnv_force_reload-} ]] || watch_file "''${files_to_watch[@]}"' \
+          --replace-fail '  for file in "''${watches[@]}"; do
+    if [[ $file -nt $profile_rc ]]; then
+      newer_files+=("$file")
+    fi
+  done' '  local sums= old_sums= line= existing=()
+  for file in "''${watches[@]}"; do [[ -f $file ]] && existing+=("$file"); done
+  [[ ''${#existing[@]} -eq 0 ]] || sums=$(sha1sum -- "''${existing[@]}")
+  [[ ! -e ''${profile}.digest ]] || old_sums=$(<"''${profile}.digest")
+  if [[ $sums != "$old_sums" ]]; then
+    local -A old=()
+    while IFS= read -r line; do [[ -z $line ]] || old[$line]=1; done <<<"$old_sums"
+    while IFS= read -r line; do [[ -z $line || -n ''${old[$line]-} ]] || newer_files+=("''${line#*  }"); done <<<"$sums"
+    [[ ''${#newer_files[@]} -gt 0 ]] || newer_files+=("a watched file was removed")
+  fi' \
+          --replace-fail 'cache invalidated: files newer than cache:' 'cache invalidated: watched files changed:' \
+          --replace-fail 'echo "$tmp_profile_rc" >"$profile_rc"' 'echo "$tmp_profile_rc" >"$profile_rc"
+        echo -n "$sums" >"''${profile}.digest"' \
           --replace-fail '|| ''${#newer_files[@]} -gt 0 ]]; then' '|| ''${#newer_files[@]} -gt 0 || -n ''${_nix_direnv_force_reload-} ]]; then'
       '' + old.preFixup;
     });

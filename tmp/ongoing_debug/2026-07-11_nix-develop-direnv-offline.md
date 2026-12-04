@@ -1,85 +1,20 @@
 # make `direnv allow` / `nix develop` never touch network unless cache is fully missing
 
-## Goal (restated)
-When a dev env is already realized locally, entering it (direnv, or manual
-`nix develop`) must do **zero** re-evaluation and **zero** network I/O — even
-if `flake.nix`/`flake.lock` changed. Updates are strictly manual. Network is
-allowed in exactly one case: the env has **no** local cache at all (never built
-here), so there's nothing to reuse.
+## Goal
+Entering an env whose inputs did not change costs nothing: no re-evaluation, no network.
+Network only when the env has no local cache at all, or its watched files' content changed.
 
-## Root cause of the old pain
-Stock nix-direnv treats "a watched file (`flake.nix`, `flake.lock`, `.envrc`)
-is newer than the cache" as **cache invalidated → re-run `nix print-dev-env`**,
-which evaluates the flake and, with default `tarball-ttl=3600`, re-checks the
-flake registry / tarballs over the network. So every edit (or every rebuild
-that bumps mtimes) = online eval.
+## Tried and dropped: manual reload (2026-07-11 → 2026-12-04)
+`_nix_direnv_manual_reload=1` pinned any existing cache even after a real `flake.lock` bump. The stale
+env's v_flakes generation guard then exited, leaving editors (tinymist) with no env at all: a
+misleading "package version does not exist" instead of a reload prompt. The real complaint was
+mtime invalidation (checkouts, rebases, `touch` all re-evaluated), not invalidation itself.
 
-nix-direnv already ships the exact off-switch: `nix_direnv_manual_reload`
-(`_nix_direnv_manual_reload=1`). When set, an out-of-date cache is **used as-is**
-with a warning instead of rebuilding. The only missing piece: it must NOT apply
-when there is no cache (or you'd get an empty env and a warning, no shell).
-
-## The fix (4 small edits)
-
-1. **`hosts/hm-shared/home.nix`** — `programs.direnv.stdlib`:
-   ```sh
-   _nix_direnv_manual_reload=1
-   _nix_direnv_warn_manual_reload() {
-     _nix_refresh_gcroots 2>/dev/null
-     _nix_direnv_warning 'cache is out of date. use "nix-direnv-reload" to reload'
-   }
-   ```
-   Written to `$XDG_CONFIG_HOME/direnv/direnvrc`, sourced by direnv **after**
-   `lib/hm-nix-direnv.sh` (which defaults the var to 0). Paired with the two
-   package overrides in §1b, which is what makes the unconditional `=1` safe.
-
-   ### 1b. Absence is not staleness (2026-09-06)
-
-   The original gate was `compgen -G '*-profile-*.rc'` → `manual_reload=1`, i.e.
-   "any cache at all pins the env". `use_nix`/`use_flake` compute three separate
-   invalidation reasons and then collapse them:
-   ```sh
-   if [[ $profile_missing || $profile_rc_missing || $file_nt_profilerc ]]; then
-     if [[ $_nix_direnv_manual_reload -eq 1 && -z ${_nix_direnv_force_reload-} ]]; then
-       _nix_direnv_warn_manual_reload "$profile_rc"    # ← no rebuild
-   ...
-   _nix_import_env "$profile_rc"                        # ← sourced regardless
-   ```
-   Only the third reason should be ignorable. Once `nix-collect-garbage` took a
-   closure the `.rc` outlived it, `profile_missing=1` was computed and then
-   thrown away, and the dead rc was sourced anyway — and `silent = true` hides
-   the one warning that said so. Observed as the shellHook detonating on dangling
-   paths: `cargo -Zscript <hash>-cargo_merge.rs` panicking on a deleted argument,
-   a wall of `cp: cannot stat '/nix/store/…-unknown'`, and `rustfmt` falling
-   through to the rustup shim (`'rustfmt' is not installed for the toolchain`).
-
-   Two `substituteInPlace` edits on `pkgs.nix-direnv` (both hit `use_nix` and
-   `use_flake`, 4 sites total) narrow each guard to the stale case:
-   - `manual_reload` also requires `profile_missing -eq 0 && profile_rc_missing -eq 0`
-   - `allow_fallback` likewise — a failed eval must not resurrect a dead cache as
-     "falling back to previous environment"; there is no previous environment.
-
-   With that, the stdlib gate is dead weight: a first load has no rc, so
-   `profile_rc_missing` bypasses manual reload on its own.
-
-   The `_nix_direnv_warn_manual_reload` override closes the other half. Upstream
-   calls `_nix_refresh_gcroots` only on a cache *hit*; a cache pinned by manual
-   reload never takes that path, so its gcroot mtimes freeze from the moment
-   `flake.nix` is first touched, and it ages out of what `nh` considers live —
-   manufacturing the collectable closure the guards above now refuse to source.
-
-   Verified 2026-09-06 with real `direnv` against a scratch flake, stock lib as
-   control (`/tmp/ndtest`, harness discarded):
-   | state | stock | patched |
-   |---|---|---|
-   | no cache | builds | builds |
-   | sources newer | pinned, no eval | pinned, no eval, **rc mtime refreshed** |
-   | profile dangling, closure gone | `cp: cannot stat …`, broken env | rebuilds, env correct |
-   | dead cache + eval fails | broken env, exit 0 | real error, no env |
-   | `dirr` | rebuilds | rebuilds |
-
-   Steady-state cost unchanged: 97ms/load patched vs 98ms stock on a cache hit,
-   98 vs 100 on the pinned-stale path (5-run means, same machine).
+## The fix
+1. **`overlays/patched/default.nix`** — `nix-direnv`: staleness is the sha1 of each watched file
+   against `<profile>.digest`, written next to the .rc on every rebuild. Unchanged content: cache hit
+   (~0.3s on a scratch flake). Also kept: the eval-failure fallback refuses a GC'd cache (absence
+   must rebuild); force reload rebuilds on its own.
 
 2. **`home/config/fish/app_aliases/nix/__main__.fish`** — `nix` function wrapping
    `nix develop`: probe `print-dev-env --offline --max-jobs 0`; on success run

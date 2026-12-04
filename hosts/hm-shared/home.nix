@@ -45,14 +45,7 @@
         package = pkgs.patched.nix-direnv;
       };
       silent = true;
-      # Any existing nix-direnv cache is used as-is: no re-evaluation, no network,
-      # even if flake.{nix,lock} changed. `nix-direnv-reload` (`dirr`) is the only
-      # way to update. Absence still evaluates automatically — the package override
-      # above narrows both manual-reload and the eval-failure fallback to the stale
-      # case, so a first load and a garbage-collected closure both rebuild.
-      # See ongoing_debug/2026-07-11_nix-develop-direnv-offline.md
       stdlib = ''
-        _nix_direnv_manual_reload=1
         NIX_DIRENV_SKIP_VERSION_CHECK=1
         log_status() { :; } # `silent` filters every status line anyway; this skips the `direnv log` spawn behind each
       '';
