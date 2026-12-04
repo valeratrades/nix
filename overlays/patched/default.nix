@@ -45,7 +45,8 @@ in
     #WAIT: https://github.com/nix-community/nix-direnv/issues/546
     #WAIT: https://github.com/direnv/direnv/issues/1181
     # Staleness is the watched files' content against `<profile>.digest`, not their mtime against the .rc: a checkout,
-    # rebase or `touch` changes no content, so it costs no re-evaluation.
+    # rebase or `touch` changes no content, so it costs no re-evaluation. A cache from before digests keeps the mtime
+    # rule until its first hit records one, so existing caches don't all re-evaluate at once.
     # The eval-failure fallback sources the old .rc without consulting `profile_missing`, so a cache whose closure was
     # GC'd would replay a shellHook of dangling store paths. Staleness may fall back, absence must rebuild.
     # A failed load (e.g. v_flakes' generation guard) keeps no `watch_file` — not even the .rc — so the reload
@@ -68,13 +69,19 @@ touch "$PWD/.envrc"' \
   done' '  local sums= old_sums= line= existing=()
   for file in "''${watches[@]}"; do [[ -f $file ]] && existing+=("$file"); done
   [[ ''${#existing[@]} -eq 0 ]] || sums=$(sha1sum -- "''${existing[@]}")
-  [[ ! -e ''${profile}.digest ]] || old_sums=$(<"''${profile}.digest")
-  if [[ $sums != "$old_sums" ]]; then
-    local -A old=()
-    while IFS= read -r line; do [[ -z $line ]] || old[$line]=1; done <<<"$old_sums"
-    while IFS= read -r line; do [[ -z $line || -n ''${old[$line]-} ]] || newer_files+=("''${line#*  }"); done <<<"$sums"
-    [[ ''${#newer_files[@]} -gt 0 ]] || newer_files+=("a watched file was removed")
+  if [[ ! -e ''${profile}.digest ]]; then
+    for file in "''${existing[@]}"; do [[ ! $file -nt $profile_rc ]] || newer_files+=("$file"); done
+  else
+    old_sums=$(<"''${profile}.digest")
+    if [[ $sums != "$old_sums" ]]; then
+      local -A old=()
+      while IFS= read -r line; do [[ -z $line ]] || old[$line]=1; done <<<"$old_sums"
+      while IFS= read -r line; do [[ -z $line || -n ''${old[$line]-} ]] || newer_files+=("''${line#*  }"); done <<<"$sums"
+      [[ ''${#newer_files[@]} -gt 0 ]] || newer_files+=("a watched file was removed")
+    fi
   fi' \
+          --replace-fail '      _nix_direnv_info "Using cached dev shell"' '      _nix_direnv_info "Using cached dev shell"
+      [[ -e ''${profile}.digest ]] || echo -n "$sums" >"''${profile}.digest"' \
           --replace-fail 'cache invalidated: files newer than cache:' 'cache invalidated: watched files changed:' \
           --replace-fail 'echo "$tmp_profile_rc" >"$profile_rc"' 'echo "$tmp_profile_rc" >"$profile_rc"
         echo -n "$sums" >"''${profile}.digest"' \
