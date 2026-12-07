@@ -9,6 +9,6 @@ Problem: claude-code 2.1.326 TUIs (bun) burned 1-2.5 cores each on GC even idle 
 - Frozen claude + input (send-keys, peer messages): bytes queue in the pty; text+Enter over ~100 chars arrives as one paste chunk and is not submitted. SIGTERM to a frozen claude stays pending; the 3 s poll re-freezes it unless excluded.
 - Unifying GC across sessions: impossible, heaps are per-process.
 
-## Open
-- Hibernation (exit + resume on focus): tmp/claude_hibernate_plan.md, gated by HIBERNATE in claude_sessions/main.rs.
-- Verify active 2.1.337 sessions stay bounded during horizon builds.
+## Status
+- Hibernation live (4fc8a459): verified in production 23:40, four settled out-of-sight sessions exited (0 RAM); window switch brought one back in 6.5 s, same session. Claudes launched before 4fc8a459 lack CLAUDE_HIBERNATE_MARK and only freeze until relaunched.
+- After the fixes, claudes total ~4 GB; the remaining pressure is rust-analyzer (6 instances, ~15 GB via lspmux) and horizon rustc (~9 GB per crate build).
