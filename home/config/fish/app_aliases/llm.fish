@@ -31,6 +31,7 @@ Ours:
                                         flags: s sonnet, o opus, f fable
   Projects in $utmost_importance_projects default to fable and refuse opus
 
+  mode perf|cost|show                   Default subagent model: perf opus, cost sonnet
   auto on|off                           Toggle auto account rotation
   rotate-acc [--new] [acc]              Switch account (fzf if none given)
   review [-f] [args...]                 Start a review from a picked prompt
@@ -49,6 +50,34 @@ Ours:
                 echo "usage: cl auto on|off" >&2
                 return 1
         end
+        return
+    end
+    if [ "$argv[1]" = mode ]
+        # the mode lives only as env.CLAUDE_CODE_SUBAGENT_MODEL in the global settings
+        set -l settings (realpath ~/.claude/settings.json) # mv onto the target, so the symlink into the repo survives
+        set -l model
+        switch "$argv[2]"
+            case perf
+                set model opus
+            case cost
+                set model sonnet
+            case show
+                switch (jq -r .env.CLAUDE_CODE_SUBAGENT_MODEL $settings)
+                    case opus
+                        echo perf
+                    case sonnet
+                        echo cost
+                    case '*'
+                        echo "cl: env.CLAUDE_CODE_SUBAGENT_MODEL in $settings is neither opus nor sonnet" >&2
+                        return 1
+                end
+                return
+            case '*'
+                echo "usage: cl mode perf|cost|show" >&2
+                return 1
+        end
+        set -l tmp (mktemp); or return 1
+        jq --arg m $model '.env.CLAUDE_CODE_SUBAGENT_MODEL = $m' $settings >$tmp; and chmod --reference=$settings $tmp; and mv $tmp $settings; or return 1
         return
     end
     if [ "$argv[1]" = logout-all ]
