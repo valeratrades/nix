@@ -28,6 +28,11 @@ if grep -qE '\bgit (-C [^ ]+ )?(commit|push)\b[^;&|]*(2>&1[[:space:]]*)?\|[[:spa
 	echo "Blocked: \`git commit|push\` piped in a worktree: the tracey daemon its hooks start holds the pipe. Redirect: \`> log 2>&1 </dev/null; tail log\`." >&2
 	exit 2
 fi
+# a page that never goes idle (an animation, an iframe that keeps loading) holds a one-shot headless capture open forever
+if grep -qE '\b(chromium|chromium-browser|google-chrome(-stable)?|chrome)\b[^|;&]*--headless' <<<"$cmd" && grep -qE -- '--(screenshot|print-to-pdf|dump-dom)' <<<"$cmd" && ! grep -qE '\btimeout[[:space:]]+[0-9]' <<<"$cmd"; then
+	echo "Blocked: headless chromium capture with no bound: a page that never idles keeps it running. Wrap it: \`timeout 60 chromium --headless=new … --screenshot=…\`." >&2
+	exit 2
+fi
 # a dev server mid-build accepts the connection and answers nothing
 if grep -qE '\bcurl\b[^|;&]*(localhost|127\.0\.0\.1)' <<<"$cmd" && ! grep -qE '(^|[[:space:]])(-[a-zA-Z]*m[[:space:]]*[0-9]|--max-time)|\btimeout[[:space:]]+[0-9]' <<<"$cmd"; then
 	echo "Blocked: \`curl\` to a local server with no \`-m <secs>\`: one mid-build accepts and never answers." >&2
