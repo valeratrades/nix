@@ -22,22 +22,21 @@ import sys
 
 THIS_FILE = "hosts/v-laptop/patch-claude-altexit.py (in your nix config)"
 
-# The stash callback, verbatim from claude-code 2.1.326. In `cdt` (the chat-input
-# component) `N` is the draft and `Et` is the `onSubmit` prop — the same closure, so submit
-# is reachable from here. Not memoized, so it already sees a fresh `Et`.
+# The stash callback, verbatim from claude-code 2.1.337. In the chat-input component `z`
+# is the draft and `Vt` is the `onSubmit` prop — the same closure, so submit is reachable
+# from here. Not memoized, so it already sees a fresh `Vt`.
 # Must occur exactly once.
-ANCHOR = (b'qY=()=>{if(N.value.trim()===""&&N.stashedPrompt!==void 0)N.popStash("input"),Gm(),'
-          b'gs("stash-saved"),p("input_stash");else if(N.value.trim()!==""){if(N.stash(),Gm(),ZC)'
-          b'{let jY=`stashed \\xB7 ${Vy("chat:stash","Chat","ctrl+s")} to restore`;ys({key:"stash-saved",'
-          b'kind:"feedback",text:jY,row1Hint:jY,priority:"immediate",timeoutMs:3000})}Ue(YRo,Zr),'
-          b'p("input_stash")}}')
+ANCHOR = (b'j6=()=>{if(z.value.trim()===""&&z.stashedPrompt!==void 0)z.popStash("input"),Dm(),Si("stash-saved"),'
+          b'c("input_stash");else if(z.value.trim()!==""){if(z.stash(),Dm(),T_){let W6=`stashed \\xB7 ${yw("chat:'
+          b'stash","Chat","ctrl+s")} to restore`;xs({key:"stash-saved",kind:"feedback",text:W6,row1Hint:W6,prior'
+          b'ity:"immediate",timeoutMs:3000})}Ye(wzo,Rs),c("input_stash")}}')
 
 # NB: process.exit(0) directly after submit kills the process before the user turn is
 # flushed to the session transcript (the write happens on a later event-loop tick, after
 # React effects). Defer the exit so the append lands first — verified by pty test that a
 # synchronous exit drops the turn and a deferred one persists it. 800ms is comfortably
 # above the observed write latency; it's the visible "submitting…" delay before quit.
-REPLACEMENT = b'qY=()=>{Et(N.value);setTimeout(()=>process.exit(0),800)}'.ljust(len(ANCHOR))
+REPLACEMENT = b'j6=()=>{Vt(z.value);setTimeout(()=>process.exit(0),800)}'.ljust(len(ANCHOR))
 
 
 def die(msg: str) -> None:

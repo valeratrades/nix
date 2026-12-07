@@ -3,34 +3,36 @@
 
 Those checks read state that is transiently missing (logged out, policy unread, flag fetch late under restore_sessions'
 contended start); each miss restarts without Code Mode, and a Code Mode session then refuses to resume. Kept: the
-opt-in itself, the caveats consent, and the structural checks (runtime, bash, entrypoint, unattended, engine, mods).
+opt-in itself, the caveats consent, and the structural checks (runtime, bash, entrypoint, unattended, tools, engine).
 
 Same-length overwrites so Bun's compiled-ELF trailer offsets stay valid; take effect only through
-detach-claude-bytecode.py. Anchors are verbatim from claude-code 2.1.326; minified names churn every release.
+detach-claude-bytecode.py. Anchors are verbatim from claude-code 2.1.337; minified names churn every release.
 
 Invoked from: hosts/v-laptop/patched-claude-code.nix (overrideAttrs.postFixup).
 """
 import sys
 
 THIS_FILE = "hosts/v-laptop/patch-claude-codemodegate.py (in your nix config)"
-HINT = "grep -ao '.\\{0,3000\\}export{zWi,TFn,fdl,pdl,mdl,hdl,U_o,gdl,_dl}' <binary>   # the module exporting closeCodeModeOptInAfterSetup"
+HINT = "grep -ao '.\\{0,3000\\}export{Bmc,jmc,uZn,VCc,qCc,YCc,XCc,JCc,QCc,ZCc,Ljs,eRc,tRc}' <binary>   # the module exporting the Code Mode opt-in (\"opt-in wait\")"
 
 
 def blank(code):
 	return b" " * len(code)
 
 
-ACCOUNT_CHECKS_AT_START = b'if(!h())return"provider";if(Y())return"credentials";if(R())return"compliance";if(S())return"otel";let t=e.cliModel===void 0?at():e.cliModel==="default"?jt(Zpe()??Pd()):jt(e.cliModel);return TFn(t)?void 0:"model"}'
-FLAG_AT_START = b'let O=A();if(O===void 0)return t("no_flags");if(o.lastCheck=e.lastCheck,!O||!L()){if(a)return t(O?"unsaved":"gate");return yIa()}'
-FLAG_AT_START_KEPT = b'if(o.lastCheck=e.lastCheck,!L()){if(a)return t("unsaved");return yIa()}'
-SETUP_REVIEW = b',!Xwe()&&jg()!==void 0)return"credentials";if(!b()||!v())return"admin_unread";if(m())return"admin";if(R())return"compliance";if(S())return"otel";if(!h())return"provider";if(!TFn(at()))return"model";if(A()===void 0)return"no_flags";if(!W())return"gate";'
-AFTER_SETUP = b'n=!o.reviewed?"no_setup":!b()||!v()||e==="unread"?"admin_unread":e==="changed"?"credential_changed":m()?"admin":R()?"compliance":S()?"otel":!h()||X()?"provider":!TFn(at())?"model":void 0;'
+ACCOUNT_CHECKS_AT_START = b'if(h()||O())return"provider";let o=f()&&!ps.some((d)=>Yt(d)&&de(fe(d)?.env));if(o&&W())return"credentials";if(M())return"compliance";let s=e.cliModel===void 0?ht():e.cliModel==="default"?nn(BNe()??Uc()):nn(e.cliModel);return uZn(s,o)?void 0:"model"}'
+FLAG_AT_START = b'let U=L();if(U||!X()){if(d)return t(U?"gate":"unsaved");return oGd()}'
+FLAG_AT_START_KEPT = b'if(!X()){if(d)return t("unsaved");return oGd()}'
+SETUP_REVIEW = b',f()&&(W()||!r8()&&ih()!==void 0))return"credentials";if(!x()||!Y())return"admin_unread";if(E())return"admin";if(M())return"compliance";if(h()||O())return"provider";if(e&&!uZn(ht()))return"model";return L()?"gate":void 0}'
+AFTER_SETUP = b'n=!i.reviewed?"no_setup":!x()||!Y()||e==="unread"?"admin_unread":e==="changed"?"credential_changed":E()?"admin":M()?"compliance":h()||O()?"provider":!uZn(ht())?"model":void 0;'
+LATER_VETO = b'd6a(()=>O()?"provider":void 0)'  # refuses every later Code Mode call once the provider check flips
 
 PATCHES = [
 	(ACCOUNT_CHECKS_AT_START, blank(ACCOUNT_CHECKS_AT_START[:-1]) + b"}"),
 	(FLAG_AT_START, FLAG_AT_START_KEPT + b" " * (len(FLAG_AT_START) - len(FLAG_AT_START_KEPT))),
-	(SETUP_REVIEW, b")" + blank(SETUP_REVIEW[2:]) + b";"), # closes the `if(await Promise.all(...)` the anchor starts inside, as an empty statement
+	(SETUP_REVIEW, b")" + blank(SETUP_REVIEW[1:-len(b";return}")]) + b";return}"), # closes the `if(await Promise.all(...)` the anchor starts inside, as an empty statement
 	(AFTER_SETUP, b"n=void 0" + b" " * (len(AFTER_SETUP) - len(b"n=void 0;")) + b";"),
+	(LATER_VETO, b"d6a(()=>{})" + b" " * (len(LATER_VETO) - len(b"d6a(()=>{})"))),
 ]
 
 path = sys.argv[1]

@@ -5,7 +5,7 @@ A stray Enter on the rewind dialog should not also roll back files.
 
 Same-length overwrite (padded with spaces) so Bun's compiled-ELF trailer offsets stay valid;
 takes effect only through detach-claude-bytecode.py. Anchors are verbatim from claude-code
-2.1.326; minified names churn every release.
+2.1.337; minified names churn every release.
 
 Invoked from: hosts/v-laptop/patched-claude-code.nix (overrideAttrs.postFixup).
 """
@@ -16,18 +16,20 @@ THIS_FILE = "hosts/v-laptop/patch-claude-rewindorder.py (in your nix config)"
 PATCHES = [
 	(
 		"rewind options order",
-		"grep -ao '.\\{0,60\\}function [A-Za-z0-9_$]*([A-Za-z0-9_$]*){let [A-Za-z0-9_$]*=[A-Za-z0-9_$]*?\\[{value:\"both\".\\{0,200\\}'",
-		b'[No,Nn]=y("both"),[Zo,dn]=y(""),[Pn,cn]=y(""),or=gj($o),Fn=R(null);function Er(Ar){let ys=Ar?['
+		"grep -ao '.\\{0,260\\}function [A-Za-z0-9_$]*([A-Za-z0-9_$]*){let [A-Za-z0-9_$]*=[A-Za-z0-9_$]*?\\[{value:\"both\".\\{0,200\\}'",
+		b'[ar,vr]=y("both"),[xr,is]=y(""),[hs,Rs]=y(""),Yn;if(yo[24]!==gs)Yn=dM(gs),yo[24]=gs,yo[25]=Yn;else Yn=yo[25];'
+		b'let Ms=Yn,Bs=I(null),ps;if(yo[26]!==Ue)ps=function Gr(fs){let ks=fs?['
 		b'{value:"both",label:"Restore code and conversation"},{value:"conversation",label:"Restore conversation"},'
-		b'{value:"code",label:"Restore code"}]:[{value:"conversation",label:"Restore conversation"}],',
-		b'[No,Nn]=y("conversation"),[Zo,dn]=y(""),[Pn,cn]=y(""),or=gj($o),Fn=R(null);function Er(Ar){'
-		b'let rc={value:"conversation",label:"Restore conversation"},ys=Ar?['
-		b'rc,{value:"both",label:"Restore code and conversation"},{value:"code",label:"Restore code"}]:[rc],',
+		b'{value:"code",label:"Restore code"}]:[{value:"conversation",label:"Restore conversation"}];',
+		b'[ar,vr]=y("conversation"),[xr,is]=y(""),[hs,Rs]=y(""),Yn;if(yo[24]!==gs)Yn=dM(gs),yo[24]=gs,yo[25]=Yn;else Yn=yo[25];'
+		b'let Ms=Yn,Bs=I(null),ps;if(yo[26]!==Ue)ps=function Gr(fs){'
+		b'let rc={value:"conversation",label:"Restore conversation"},ks=fs?['
+		b'rc,{value:"both",label:"Restore code and conversation"},{value:"code",label:"Restore code"}]:[rc];',
 	),
 	(
 		"rewind default focus",
 		"grep -ao 'defaultFocusValue:[A-Za-z0-9_$]*?\"both\":\"conversation\"'",
-		b'defaultFocusValue:Un?"both":"conversation"',
+		b'defaultFocusValue:yc?"both":"conversation"',
 		b'defaultFocusValue:"conversation"',
 	),
 ]

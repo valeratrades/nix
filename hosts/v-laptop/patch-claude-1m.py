@@ -36,12 +36,12 @@ import sys
 
 THIS_FILE = "hosts/v-laptop/patch-claude-1m.py (in your nix config)"
 
-# The opus-1m unavailability predicate, verbatim from claude-code 2.1.326 (the
+# The opus-1m unavailability predicate, verbatim from claude-code 2.1.337 (the
 # sibling Sonnet predicate is deliberately left alone). True means "refuse".
 # Anchored on the body only — the minified function name churns every release.
 # Must occur exactly once.
-ANCHOR = ((b'let o=e.toLowerCase();if(!(o.includes("opus")&&o.includes("[1m]")))return!1;if(A(e).every((r)=>lx(r)))return!1'
-  b';return!rY()&&!LRe()'))
+ANCHOR = (b'let t=e.toLowerCase();if(!(t.includes("opus")&&t.includes("[1m]")))return!1;if(N(e).every((n)=>ON(n)))return!1'
+  b';return!que()&&!P8e()')
 REPLACEMENT = b'return!1;'.ljust(len(ANCHOR))
 assert len(REPLACEMENT) == len(ANCHOR), "same-length overwrite required"
 

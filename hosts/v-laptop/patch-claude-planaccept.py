@@ -13,7 +13,7 @@
 
 Same-length overwrite (padded with spaces) so Bun's compiled-ELF trailer offsets stay valid;
 takes effect only through detach-claude-bytecode.py. Anchors are verbatim from claude-code
-2.1.326; minified names churn every release.
+2.1.337; minified names churn every release.
 
 Invoked from: hosts/v-laptop/patched-claude-code.nix (overrideAttrs.postFixup).
 """
@@ -25,40 +25,40 @@ PATCHES = [
 	(
 		"plan-accept options",
 		"grep -ao 'if(![A-Za-z0-9_$]*){if([A-Za-z0-9_$]*){let [A-Za-z0-9_$]*=[A-Za-z0-9_$]*(\"bypassPermissions\".\\{0,1100\\}'",
-		(b'if(!De){if(Et){let Ft=a4e("bypassPermissions",{isBypassPermissionsModeAvailable:ee});if(Ft!==null)et["yes-acce'
-		  b'pt-edits-keep-context"]=Ft,it["yes-accept-edits-keep-context"]="bypassPermissions",Je.push({label:Ft.node,valu'
-		  b'e:"yes-accept-edits-keep-context"})}else if(Rt){let Ft=N_t("exit-plan-resume");et["yes-resume-auto-mode"]=Ft,i'
-		  b't["yes-resume-auto-mode"]="auto",Je.push({label:Ft.node,value:"yes-resume-auto-mode"})}else{let Ft=a4e("accept'
-		  b'Edits",{labelVariant:"plan-keep-context"});if(Ft!==null)et["yes-accept-edits-keep-context"]=Ft,it["yes-accept-'
-		  b'edits-keep-context"]="acceptEdits",Je.push({label:Ft.node,value:"yes-accept-edits-keep-context"})}let Lt=St?nu'
-		  b'll:a4e("default",{labelVariant:"plan-keep-context"});if(Lt!==null)et["yes-default-keep-context"]=Lt,it["yes-de'
-		  b'fault-keep-context"]="default",Je.push({label:Lt.node,value:"yes-default-keep-context"})}'),
-		(b'if(!De&&h)Je.push(...["Sonnet","Opus"].map(m=>({label:`Yes, clear context${mt} and implement as ${m}`,value:"y'
-		  b'es-"+m.toLowerCase()})));if(!De){let a="yes-accept-edits-keep-context",d="yes-default-keep-context";if(Et){let'
-		  b' Ft=a4e("bypassPermissions",{isBypassPermissionsModeAvailable:ee});if(Ft!==null)et[a]=Ft,it[a]="bypassPermissi'
-		  b'ons",Je.push({label:"Yes, implement without clearing context",value:a})}else if(Rt){let Ft=N_t("exit-plan-resu'
-		  b'me");et["yes-resume-auto-mode"]=Ft,it["yes-resume-auto-mode"]="auto",Je.push({label:Ft.node,value:"yes-resume-'
-		  b'auto-mode"})}else{let Ft=a4e("acceptEdits",{labelVariant:"plan-keep-context"});if(Ft!==null)et[a]=Ft,it[a]="ac'
-		  b'ceptEdits",Je.push({label:Ft.node,value:a})}if(!h){let Lt=St?null:a4e("default",{labelVariant:"plan-keep-conte'
-		  b'xt"});if(Lt!==null)et[d]=Lt,it[d]="default",Je.push({label:Lt.node,value:d})}}'),
+		(b'if(!Ue){if(Vt){let so=gkt("bypassPermissions",{isBypassPermissionsModeAvailable:ge});if(so!==null)Tt["yes-acce'
+		  b'pt-edits-keep-context"]=so,Pt["yes-accept-edits-keep-context"]="bypassPermissions",Rt.push({label:so.node,valu'
+		  b'e:"yes-accept-edits-keep-context"})}else if(Lt){let so=fXt("exit-plan-resume");Tt["yes-resume-auto-mode"]=so,P'
+		  b't["yes-resume-auto-mode"]="auto",Rt.push({label:so.node,value:"yes-resume-auto-mode"})}else{let so=gkt("accept'
+		  b'Edits",{labelVariant:"plan-keep-context"});if(so!==null)Tt["yes-accept-edits-keep-context"]=so,Pt["yes-accept-'
+		  b'edits-keep-context"]="acceptEdits",Rt.push({label:so.node,value:"yes-accept-edits-keep-context"})}let zt=Wt?nu'
+		  b'll:gkt("default",{labelVariant:"plan-keep-context"});if(zt!==null)Tt["yes-default-keep-context"]=zt,Pt["yes-de'
+		  b'fault-keep-context"]="default",Rt.push({label:zt.node,value:"yes-default-keep-context"})}'),
+		(b'if(!Ue&&h)Rt.push(...["Sonnet","Opus"].map(m=>({label:`Yes, clear context${At} and implement as ${m}`,value:"y'
+		  b'es-"+m.toLowerCase()})));if(!Ue){let a="yes-accept-edits-keep-context",d="yes-default-keep-context";if(Vt){let'
+		  b' so=gkt("bypassPermissions",{isBypassPermissionsModeAvailable:ge});if(so!==null)Tt[a]=so,Pt[a]="bypassPermissi'
+		  b'ons",Rt.push({label:"Yes, implement without clearing context",value:a})}else if(Lt){let so=fXt("exit-plan-resu'
+		  b'me");Tt["yes-resume-auto-mode"]=so,Pt["yes-resume-auto-mode"]="auto",Rt.push({label:so.node,value:"yes-resume-'
+		  b'auto-mode"})}else{let so=gkt("acceptEdits",{labelVariant:"plan-keep-context"});if(so!==null)Tt[a]=so,Pt[a]="ac'
+		  b'ceptEdits",Rt.push({label:so.node,value:a})}if(!h){let zt=Wt?null:gkt("default",{labelVariant:"plan-keep-conte'
+		  b'xt"});if(zt!==null)Tt[d]=zt,Pt[d]="default",Rt.push({label:zt.node,value:d})}}'),
 	),
 	(
 		"plan-accept handler",
 		"grep -ao 'async function [A-Za-z0-9_$]*([A-Za-z0-9_$]*){if([A-Za-z0-9_$]*()||[A-Za-z0-9_$]*()){[A-Za-z0-9_$]*();return}.\\{0,400\\}'",
-		(b'async function gs(Fs){if(Xr()||Cr()){fs();return}if(!N())return;let Ys=mt.trim(),Ri=Ys||void 0,ji=(Ja)=>iAt(Fs'
-		  b',{currentPlan:To,planEditedLocally:cn,acceptFeedback:Ri,trimmedFeedback:Ys,hasImages:yo,imageBlocks:Ja,showCle'
-		  b'arContext:Wt,keepContextRow:Oo.keepContextRows[Fs]??null});if(Fs==="ultraplan"&&lo){l("tengu_plan_exit",{planL'
-		  b'engthChars:To.length,outcome:b("ultraplan")}),x(ji()),GMo({arg:"",source:"exit_plan_mode",seedPlan:To,getAppSt'
-		  b'ate:xe.getState,setAppState:xe.setState,signal:new AbortController().signal,queue:qe,surface:{...lo,note:Ar,qu'
-		  b'eue:qe,session:Je},onStatusMessage:Lr,storageV5:De,credentials:Le}).then(Lr).catch(i);return}let bi=Fs==="yes-'
-		  b'accept-edits-keep-context"||Fs==="yes-default-keep-context"||Fs==="yes-resume-auto-mode";'),
-		(b'async function gs(Fs){if(Xr()||Cr()){fs();return}if(!N())return;{let m=/^yes-(sonnet|opus)$/.exec(Fs)?.[1];if('
-		  b'm)Fs=jo[0].value,uwt(Je,m,xe.getState,ee,!1,"command").catch(i)}let Ys=mt.trim(),Ri=Ys||void 0,ji=(Ja)=>iAt(Fs'
-		  b',{currentPlan:To,planEditedLocally:cn,acceptFeedback:Ri,trimmedFeedback:Ys,hasImages:yo,imageBlocks:Ja,showCle'
-		  b'arContext:Wt,keepContextRow:Oo.keepContextRows[Fs]??null});if(Fs==="ultraplan"&&lo){x(ji()),GMo({arg:"",source'
-		  b':"exit_plan_mode",seedPlan:To,getAppState:xe.getState,setAppState:xe.setState,signal:new AbortController().sig'
-		  b'nal,queue:qe,surface:{...lo,note:Ar,queue:qe,session:Je},onStatusMessage:Lr,storageV5:De,credentials:Le}).then'
-		  b'(Lr).catch(i);return}let bi=Fs.endsWith("-keep-context")||Fs==="yes-resume-auto-mode";'),  # only the two keep-context option values end so
+		(b'async function xs(_s){if(Bs()||ps()){fs();return}if(!z())return;let Qs=Pt.trim(),Hr=Qs||void 0,Hs=(Pa)=>pKt(_s'
+		  b',{currentPlan:Qo,planEditedLocally:lr,acceptFeedback:Hr,trimmedFeedback:Qs,hasImages:Xr,imageBlocks:Pa,showCle'
+		  b'arContext:io,keepContextRow:zn.keepContextRows[_s]??null});if(_s==="ultraplan"&&So){l("tengu_plan_exit",{planL'
+		  b'engthChars:Qo.length,outcome:w("ultraplan")}),U(Hs()),bZs({arg:"",source:"exit_plan_mode",seedPlan:Qo,getAppSt'
+		  b'ate:Se.getState,setAppState:Se.setState,signal:new AbortController().signal,queue:it,surface:{...So,note:Gr,qu'
+		  b'eue:it,session:Rt},onStatusMessage:ts,storageV5:Ue,credentials:Ze}).then(ts).catch(i);return}let Pi=_s==="yes-'
+		  b'accept-edits-keep-context"||_s==="yes-default-keep-context"||_s==="yes-resume-auto-mode";'),
+		(b'async function xs(_s){if(Bs()||ps()){fs();return}if(!z())return;{let m=/^yes-(sonnet|opus)$/.exec(_s)?.[1];if('
+		  b'm)_s=Cn[0].value,ttn(Rt,m,Se.getState,ge,!1,"command").catch(i)}let Qs=Pt.trim(),Hr=Qs||void 0,Hs=(Pa)=>pKt(_s'
+		  b',{currentPlan:Qo,planEditedLocally:lr,acceptFeedback:Hr,trimmedFeedback:Qs,hasImages:Xr,imageBlocks:Pa,showCle'
+		  b'arContext:io,keepContextRow:zn.keepContextRows[_s]??null});if(_s==="ultraplan"&&So){U(Hs()),bZs({arg:"",source'
+		  b':"exit_plan_mode",seedPlan:Qo,getAppState:Se.getState,setAppState:Se.setState,signal:new AbortController().sig'
+		  b'nal,queue:it,surface:{...So,note:Gr,queue:it,session:Rt},onStatusMessage:ts,storageV5:Ue,credentials:Ze}).then'
+		  b'(ts).catch(i);return}let Pi=_s.endsWith("-keep-context")||_s==="yes-resume-auto-mode";'),  # only the two keep-context option values end so
 	),
 ]
 

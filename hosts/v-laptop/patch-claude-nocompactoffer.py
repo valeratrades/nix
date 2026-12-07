@@ -4,7 +4,7 @@
 The offer's setup bails out when the session is remote/disabled/mid-turn; the remote flag is pinned to true.
 
 Same-length overwrite so Bun's compiled-ELF trailer offsets stay valid; takes effect only through
-detach-claude-bytecode.py. Anchor is verbatim from claude-code 2.1.326; minified names churn every release.
+detach-claude-bytecode.py. Anchor is verbatim from claude-code 2.1.337; minified names churn every release.
 
 Invoked from: hosts/v-laptop/patched-claude-code.nix (overrideAttrs.postFixup).
 """
@@ -13,8 +13,8 @@ import sys
 THIS_FILE = "hosts/v-laptop/patch-claude-nocompactoffer.py (in your nix config)"
 HINT = "grep -ao '.\\{0,120\\}tengu_autocompact_offer_eligible' <binary>   # then walk back to the `if(...)return;let po=...` guard"
 
-ANCHOR = b'if(St||Et||Je||Rt>0||Lt||mt!==null||et!=="completed")return;let po=X0t({transcript:it,mainLoopModel:Ft});if(po<Ote)return;'
-REPLACEMENT = ANCHOR.replace(b"if(St||", b"if(!0||", 1)
+ANCHOR = b'if(Wt||Vt||Rt||Lt>0||zt||At!==null||Tt!=="completed")return;let vo=X9t({transcript:Pt,mainLoopModel:so});if(vo<Kae)return;'
+REPLACEMENT = ANCHOR.replace(b"if(Wt||", b"if(!0||", 1)
 
 path = sys.argv[1]
 with open(path, "rb") as f:

@@ -18,7 +18,7 @@ minified internals it needs resolved to their chunk + export name, and splices i
 
 Same-length overwrites: each license header absorbs the growth, paid for in the menu by its own analytics calls and in
 the command list module by dead stub commands; take effect only through detach-claude-bytecode.py. Anchors are verbatim
-from claude-code 2.1.326; minified names churn every release.
+from claude-code 2.1.337; minified names churn every release.
 
 Usage: patch-claude-accounts.py <binary> <claude-accounts.mjs template> <output .mjs path>
 Invoked from: hosts/v-laptop/patched-claude-code.nix (overrideAttrs.postFixup).
@@ -35,32 +35,32 @@ NAME = rb"[\w$]+"
 MENU_SPLICES = [
 	(
 		"options",
-		b'let O=E,To,Oo;',
-		b'let[$ao,$as]=y([]),O=t.rotate?$ao:[...E,...$ao],To,Oo;',
+		b'let se=U,Qo=I(!1),ut,Xt;',
+		b'let[$ao,$as]=y([]),se=t.rotate?$ao:[...U,...$ao],Qo=I(!1),ut,Xt;',
 	),
 	(
 		"options load",
-		b'Eo.current=!0,l("tengu_rate_limit_options_menu_shown",{...Wyr(i),...Ryt(),entry:QH(t.submittedFromComposer)?b("typed"):b("not_typed"),rows:O.map(Us),blocked:zA(i)})}',
-		b'Eo.current=!0,$acc().then(m=>m.options()).then(r=>{$as(r);let a=!t.rotate&&!QH(t.submittedFromComposer)&&r.find(x=>x.auto&&!x.disabled);if(a)t.alone=1,Rt(a.value)},e=>$as([{label:`Account switch unavailable: ${e}`,value:"acct:",disabled:!0}]))}',
+		b'Qo.current=!0,l("tengu_rate_limit_options_menu_shown",{...Qxr(r),...Gkt(),entry:aS(t.submittedFromComposer)?w("typed"):w("not_typed"),rows:se.map($s),blocked:Dx(r)})}',
+		b'Qo.current=!0,$acc().then(m=>m.options()).then(r=>{$as(r);let a=!t.rotate&&!aS(t.submittedFromComposer)&&r.find(x=>x.auto&&!x.disabled);if(a)t.alone=1,ei(a.value)},e=>$as([{label:`Account switch unavailable: ${e}`,value:"acct:",disabled:!0}]))}',
 	),
 	(
-		"dispatch",  # ahead of the row-change refusal, which the late account rows would trip on the auto-dispatch
-		b'Rt=function yi(H){',
-		b'Rt=function yi(H){if(H.startsWith("acct:"))return he(e(ke,{title:"What do you want to do?",onCancel:Ms,exitOnCtrlCD:!0,color:"suggestion",hideInputGuide:!0,children:e(n,{dimColor:!0,children:`Switching to account ${H.slice(5)}\\u2026`})})),$acc().then(m=>m.switchTo(H.slice(5),t,d)).catch(e=>d(`Account switch failed: ${e?.stack??e}`));',
+		"dispatch",
+		b'ei=function Bi(K){',
+		b'ei=function Bi(K){if(K.startsWith("acct:"))return O(e(Ug,{title:"What do you want to do?",exitOnCtrlCD:!0,message:`Switching to account ${K.slice(5)}\\u2026`})),$acc().then(m=>m.switchTo(K.slice(5),t,u)).catch(e=>u(`Account switch failed: ${e?.stack??e}`));',
 	),
 ]
-MENU_ANALYTICS = (rb'[\w$]+\("tengu_rate_limit_options_menu_\w+",(?:\{\}|[\w$]+\(\))\),', 8)
-COMMAND_LIST = (b'T_t,E_t,UBn,', b'T_t,E_t,$rot,UBn,')
+MENU_ANALYTICS = (rb'[\w$]+\("tengu_rate_limit_options_menu_\w+",(?:\{\}|[\w$]+\(\))\),', 10)
+COMMAND_LIST = (b'Ivt,Dvt,n8n,', b'Ivt,Dvt,$rot,n8n,')
 DEAD_STUBS = [  # always-disabled internal-list placeholders
-	(b'var KBn={isEnabled:()=>!1,isHidden:!0,name:"stub"};var VBn={isEnabled:()=>!1,isHidden:!0,name:"stub"};var YBn={isEnabled:()=>!1,isHidden:!0,name:"stub"};', b''),
-	(b'xBn,KBn,VBn,YBn,...tUn?', b'xBn,...tUn?'),
+	(b'var l8n={isEnabled:()=>!1,isHidden:!0,name:"stub"};var f8n={isEnabled:()=>!1,isHidden:!0,name:"stub"};var p8n={isEnabled:()=>!1,isHidden:!0,name:"stub"};', b''),
+	(b'W9n,l8n,f8n,p8n,...E8n?', b'W9n,...E8n?'),
 ]
-LIMIT_NOTICE = (b'le=(pe?E&&Ott(N):K||Z)&&!z&&!me&&ue==="pending"&&ee&&d,', b'le=!z&&!me&&ue==="pending"&&ee&&d,')
+LIMIT_NOTICE = (b've=(me?x&&LXe(U):W||H)&&!X&&!ie&&ee==="pending"&&fe&&a,', b've=!X&&!ie&&ee==="pending"&&fe&&a,')
 
 # each pattern matches exactly once across all modules; its groups name the minified internals
 INTERNALS = [
 	rb"function (?P<mle>" + NAME + rb")\(\{retryCount:\w=0,force:\w=!1,entryAccessToken:",
-	rb"function (?P<Nn>" + NAME + rb")\(\)\{if\(" + NAME + rb"\(\)\|\|" + NAME + rb"\(\)\)return null;let (\w)=" + NAME + rb"\.of\(" + NAME + rb"\(\)\.host\);if\(\2\.value===void 0\)\{let\{tokens:\w,loginEnded:\w\}=" + NAME + rb"\(\);\2\.value=\w,\2\.loginEnded=\w\}return \2\.value\?\?",
+	rb"function (?P<Nn>" + NAME + rb")\(\)\{if\([^;{}]*\)return null;let (\w)=" + NAME + rb"\.of\(" + NAME + rb"\(\)\.host\);if\(\2\.value===void 0\)\{" + NAME + rb"\(\);let\{tokens:\w,loginEnded:\w,plan:\w,loginEnd:\w\}=" + NAME + rb"\(\);\2\.value=\w,[^;]*\}return \2\.value\?\?",
 	rb"async function (?P<uVe>" + NAME + rb")\(\w,\{storageV5:\w,credentials:\w\}=\{\}\)\{let\{departingLoginMayRemain:[^;]*;if\((?P<DI>" + NAME + rb")\(\{ownWriteLanded:[^}]*\}\),process\.env\.CLAUDE_CODE_OAUTH_TOKEN\)",
 	rb"async function (?P<kAe>" + NAME + rb")\(\w,\w,\w\)\{if\(\w\.onChangeAPIKey\(\),!\w\)return\{bridgeDisconnected:!1,",
 	rb"function (?P<wn>" + NAME + rb")\(\)\{return " + NAME + rb"\(\)\?" + NAME + rb"\(\)\.oauthAccount:void 0\}",

@@ -12,9 +12,9 @@ import sys
 
 THIS_FILE = "hosts/v-laptop/patch-claude-linuxpaste.py (in your nix config)"
 
-# claude-code 2.1.326, paste handler `ye`: he = paste is empty, me/se = macOS/WSL, c = onImagePaste, ie = debounced clipboard-image read
-ANCHOR = b'if(he&&(me||se)&&c){m?.(),ie();return}'
-REPLACEMENT = b'if(he&&c){m?.(),ie();return}'.ljust(len(ANCHOR))
+# claude-code 2.1.337, paste handler: W = paste is empty, ee/ge = macOS/WSL, f = onImagePaste, fe = debounced clipboard-image read
+ANCHOR = b'if(W&&(ee||ge)&&f){h?.(),fe();return}'
+REPLACEMENT = b'if(W&&f){h?.(),fe();return}'.ljust(len(ANCHOR))
 
 
 def die(msg: str) -> None:

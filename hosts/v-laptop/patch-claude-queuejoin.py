@@ -39,11 +39,11 @@ import sys
 THIS_FILE = "hosts/v-laptop/patch-claude-queuejoin.py (in your nix config)"
 
 # Head of the mid-turn submit branch inside the submit helper, verbatim from
-# claude-code 2.1.326: `eo` is the turn guard, `ao` is isExternalLoading, `N` is the turn.
+# claude-code 2.1.337: `Er` is guard.isActive||isExternalLoading, `z` is the turn. The branch
+# also takes `Xr`, an idle submit routed through the queue, so the interrupt is gated on `Er`.
 # Must occur exactly once.
-ANCHOR = ((b'if(eo.isActive||ao||oo){if(co!=="prompt"&&co!=="bash"){g("prompt_queued","mode_not_queueable");return}if(Pn())'
-  b'return;'))
-REPLACEMENT = (b'if(eo.isActive||ao||oo){if(co!=="prompt"&&co!=="bash"){return}if(Pn())return;N.interruptForSubmit();').ljust(len(ANCHOR))
+ANCHOR = ((b'if(Er||Xr){if(vo!=="prompt"&&vo!=="bash"){m("prompt_queued","mode_not_queueable");return}if(Cr())return;'))
+REPLACEMENT = (b'if(Er||Xr){if(vo!=="prompt"&&vo!=="bash"){return}if(Cr())return;Er&&z.interruptForSubmit();').ljust(len(ANCHOR))
 assert len(REPLACEMENT) == len(ANCHOR), "same-length overwrite required"
 
 

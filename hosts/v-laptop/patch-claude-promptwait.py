@@ -1,31 +1,31 @@
 #!/usr/bin/env python3
 """REPL wall-clock cap stops counting while a call waits on the user.
 
-Upstream stops a REPL script 10m (async: 2h) after it starts, time at permission prompts
-included, so an ExitPlanMode / AskUserQuestion / permission prompt left unanswered for 10m
-dies with "Stopped at the 10m limit while the ... call was waiting to run". The one-shot timer
-becomes a 1s tick that adds elapsed time to a credit whenever `ol` (upstream's own
-"calls waiting to run" list) is non-empty; the cap fires once elapsed minus credit reaches it.
+Upstream stops a REPL script 10m (async: 2h) after it starts. It holds that clock while a
+dialog is up, but not in the async lane, and in bypassPermissions/auto mode only for tools that
+require user interaction, so a permission prompt left unanswered there for 10m still dies with
+"Stopped at the 10m limit while the ... call was waiting to run". A 1s tick holds upstream's own
+pausable timer whenever `Ao` (upstream's "calls waiting to run" list) is non-empty.
 The script's own work keeps the cap.
 
 Same-length overwrite (padded with spaces) so Bun's compiled-ELF trailer offsets stay valid;
 takes effect only through detach-claude-bytecode.py. Anchor verbatim from claude-code
-2.1.326; minified names churn every release.
+2.1.337; minified names churn every release.
 
 Invoked from: hosts/v-laptop/patched-claude-code.nix (overrideAttrs.postFixup).
 """
 import sys
 
 THIS_FILE = "hosts/v-laptop/patch-claude-promptwait.py (in your nix config)"
-HINT = "grep -ao '[A-Za-z0-9_$]*=[A-Za-z0-9_$]*([A-Za-z0-9_$]*,()=>{let [A-Za-z0-9_$]*=[A-Za-z0-9_$]*(.\\{0,450\\}wall_clock_limit.\\{0,80\\}'"
-ANCHOR = (b'De=Dn(ia,()=>{let mt=ol(we,K,Le,Date.now(),ee),ht="call";try{ht=wc([...we.values()].filter((ze)=>ze.phase==="e'
-		  b'xecuting").map((ze)=>ze.toolName),p)}catch(ze){i(ze)}let fe=mt.map((ze)=>({toolName:ze.toolName,ranBefore:at.g'
-		  b'et(ze.toolUseId)==="sandboxRetry",...at.get(ze.toolUseId)==="pluginHook"&&{rerunByHook:!0}}));ce("wall_clock_l'
-		  b'imit",Pt(Error(bc(Pe,fe,ht)),oi(Pe,fe,ht)))},Pe)')
-REPLACEMENT = (b'De=((s,l,w,c,F)=>(F=()=>{let n=Date.now();if(ol(we,K,Le,n,ee).length)w+=n-l;l=n;if(n-s-w<Pe){c=Dn(ia,F,1e3);re'
-		  b'turn}let ht="call";try{ht=wc([...we.values()].filter((ze)=>ze.phase==="executing").map((ze)=>ze.toolName),p)}c'
-		  b'atch(ze){i(ze)}ce("wall_clock_limit",Pt(Error(bc(Pe,[],ht)),oi(Pe,[],ht)))},c=Dn(ia,F,1e3),()=>c()))(Date.now('
-		  b'),Date.now(),0)')
+HINT = "grep -ao '[A-Za-z0-9_$]*=[A-Za-z0-9_$]*([A-Za-z0-9_$]*,()=>{let [A-Za-z0-9_$]*=[A-Za-z0-9_$]*(.\\{0,350\\}wall_clock_limit.\\{0,120\\}'"
+ANCHOR = (b'Re=fo(yi,()=>{let le=Ao(G,Se,qe,Date.now(),zn),Fe="call";try{Fe=Vr([...G.values()].filter((it)=>it.phase==="ex'
+		  b'ecuting").map((it)=>it.toolName),a)}catch(it){i(it)}let Tt=le.map((it)=>({toolName:it.toolName,ranBefore:Ve.ge'
+		  b't(it.toolUseId)==="sandboxRetry",...Ve.get(it.toolUseId)==="pluginHook"&&{rerunByHook:!0}}));xe("wall_clock_li'
+		  b'mit",sde(Error(Gr(Y,Tt,Fe,me)),Xzl(Y,Tt,Fe,me)))},I>$sr?Math.max(0,Y-I):Y)')
+REPLACEMENT = (b'Re=((t,H,T)=>(T=setInterval(()=>{let w=Ao(G,Se,qe,Date.now(),zn).length;if(w&&!H)H=t.hold();else if(!w&&H)H(),'
+		  b'H=0},1e3),T.unref(),{...t,clear:()=>{clearInterval(T),t.clear()}}))(fo(yi,()=>{let Fe="call";try{Fe=Vr([...G.v'
+		  b'alues()].filter((it)=>it.phase==="executing").map((it)=>it.toolName),a)}catch(it){i(it)}xe("wall_clock_limit",'
+		  b'sde(Error(Gr(Y,[],Fe,me)),Xzl(Y,[],Fe,me)))},I>$sr?Math.max(0,Y-I):Y))')
 
 
 def die(msg: str) -> None:

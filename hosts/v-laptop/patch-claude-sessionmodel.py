@@ -10,7 +10,7 @@
 
 Same-length overwrite (padded with spaces) so Bun's compiled-ELF trailer offsets stay valid;
 takes effect only through detach-claude-bytecode.py. Anchors are verbatim from claude-code
-2.1.326; minified names churn every release.
+2.1.337; minified names churn every release.
 
 Invoked from: hosts/v-laptop/patched-claude-code.nix (overrideAttrs.postFixup).
 """
@@ -22,26 +22,26 @@ PATCHES = [
 	(
 		"model picker enter",
 		"grep -ao 'if([A-Za-z0-9_$]*)[A-Za-z0-9_$]*([A-Za-z0-9_$]*===[A-Za-z0-9_$]*?null:[A-Za-z0-9_$]*);[A-Za-z0-9_$]*([A-Za-z0-9_$]*)}'",
-		b'if(L)L(Xn===aP?null:Xn);wr(Xn)}',
-		b'wr(Xn)}',
+		b'if(de)de(mi===ax?null:mi);Ki(mi)}',
+		b'Ki(mi)}',
 	),
 	(
 		"inline /model <name>",
 		"grep -ao '=([A-Za-z0-9_$]*,[A-Za-z0-9_$]*)=>{let [A-Za-z0-9_$]*=![A-Za-z0-9_$]*();[A-Za-z0-9_$]*(null);.\\{0,80\\}\"command\"'",
-		b'Re=(le,_e)=>{let De=!bt();re(null);',
-		b'Re=(le,_e)=>{let De=!1;re(null);',
+		b'le=(oe,ve)=>{let Fe=!gt();se(null);',
+		b'le=(oe,ve)=>{let Fe=!1;se(null);',
 	),
 	(
 		"effort writer",
 		"grep -ao 'let [A-Za-z0-9_$]*=[A-Za-z0-9_$]*!==void 0?[A-Za-z0-9_$]*([A-Za-z0-9_$]*):void 0;if([A-Za-z0-9_$]*&&([A-Za-z0-9_$]*===void 0||'",
-		b'let a=e!==void 0?FGe(e):void 0;if(r&&(e===void 0||a!==void 0)&&!sr())',
-		b'let a=e!==void 0?FGe(e):void 0;if(0&&(e===void 0||a!==void 0)&&!sr())',
+		b'let d=e!==void 0?qgt(e):void 0;if(s&&(e===void 0||d!==void 0)&&!sr())',
+		b'let d=e!==void 0?qgt(e):void 0;if(0&&(e===void 0||d!==void 0)&&!sr())',
 	),
 	(
 		"/effort persist flag",
 		"grep -ao 'async function [A-Za-z0-9_$]*([A-Za-z0-9_$,]*=!0,[A-Za-z0-9_$]*){let [A-Za-z0-9_$]*=!1,[A-Za-z0-9_$]*=null,[A-Za-z0-9_$]*=await [A-Za-z0-9_$]*([A-Za-z0-9_$,]*('",
-		b'E=await W(e,t,r,(c)=>',
-		b'E=await W(e,t,0,(c)=>',
+		b'c=await M(e,t,f,(u)=>',
+		b'c=await M(e,t,0,(u)=>',
 	),
 ]
 
