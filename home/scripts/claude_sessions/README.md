@@ -66,6 +66,27 @@ Editing the prompt invalidates every cached verdict (they were drawn by a differ
 It runs on `ask_llm::Model::Fast`; when that provider is out of quota, `ask_llm`'s
 fallback graph moves the call to the next model.
 
+## Freezing and hibernation
+
+Each live poll puts claudes out of sight (window not current in an attached session) to sleep, in two depths:
+- **frozen**: state awaits me (`ClaudeState::awaits_me`) and transcript untouched for `FREEZE_AFTER`. The cgroup freezer of the
+  `systemd-run --scope` fish's `claude` wraps it in; it costs no CPU but keeps all its RAM.
+- **hibernated**: also unseen (`@claude_seen`, stamped by the poll and on window switch) and transcript-idle for `HIBERNATE_AFTER`,
+  holding nothing that lives only in the process: registry status `idle`, a state that `hibernates()` (no draft, no open dialog,
+  no background work), no ScheduleWakeup/CronCreate since it started, launch flags `resume_flags` can read, cwd where it started.
+  The poll writes `$XDG_RUNTIME_DIR/claude-hibernate/<tmux server pid><pane id>` (session id, transcript, state, flags) and
+  SIGTERMs it; claude's own shutdown flushes the transcript. Fish's `claude` loop (`fish/app_aliases/llm.fish`) then waits on
+  `tmux wait-for` and relaunches `--resume` with those flags plus the permission mode, model and effort the transcript last
+  recorded. The row stays, read off the marker. Only claudes started by that loop (`CLAUDE_HIBERNATE_MARK` in their env) hibernate.
+
+`tmux/claude_thaw.sh` wakes both on window switch or attach, the poll on sight as a fallback; a resume takes ~5 s to draw.
+A wake renames the marker to `.woken` before `tmux wait-for -S`: only the renamer signals, and the loop waits once per
+hibernation, so no stale signal outlives it.
+
+Keys sent to a frozen or hibernated pane, or a peer connecting to a frozen one's messaging socket, wake it at the next poll.
+Queued keys are taken off its tty and typed back once it reads, Enter apart: claude takes queued text+Enter as an unsent
+paste. A hibernated claude has no socket and no registry entry, so peers can't see or message it until it's shown.
+
 ## Running the tests
 
 The tests live inside `main.rs` itself (it's a single-file

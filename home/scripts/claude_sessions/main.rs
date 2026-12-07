@@ -14,6 +14,7 @@ colored = "2"
 regex = "1"
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
+libc = "0.2"
 
 [dev-dependencies]
 insta = "1"
@@ -73,6 +74,8 @@ struct TodoItem {
 
 /// A Finished pane whose transcript hasn't been touched in this long is Done.
 const DONE_AFTER: std::time::Duration = std::time::Duration::from_secs(45 * 60);
+const FREEZE_AFTER: std::time::Duration = std::time::Duration::from_secs(2 * 60); // outlasts the active↔finished flip-flop between tool calls
+const HIBERNATE_AFTER: std::time::Duration = std::time::Duration::from_secs(10 * 60); // out of sight and transcript-idle; a wake costs ~5 s of startup
 
 // The eww palette, named by how loudly a cell should grab me — not by what the
 // cell means. The `error` state draws in COLOR_WARN and that's correct: errors
@@ -132,6 +135,37 @@ impl ClaudeState {
         }
     }
 
+    /// Nothing moves in the process until I act on it, so it may sit frozen while out of sight.
+    fn awaits_me(&self) -> bool {
+        match self {
+            ClaudeState::Finished
+            | ClaudeState::Done
+            | ClaudeState::Draft
+            | ClaudeState::Question
+            | ClaudeState::Accept
+            | ClaudeState::Merge
+            | ClaudeState::Input
+            | ClaudeState::Interrupted
+            | ClaudeState::Stuck
+            | ClaudeState::Answered
+            | ClaudeState::Partial => true,
+            ClaudeState::Empty // may still be booting, a prompt arg not yet sent
+            | ClaudeState::Active
+            | ClaudeState::Planning
+            | ClaudeState::Ongoing
+            | ClaudeState::Error // retries on its own
+            | ClaudeState::Limit => false, // claude-accounts.mjs may rotate and resume it
+        }
+    }
+
+    /// All that's left of it is in its transcript, so it may exit and be resumed.
+    fn hibernates(&self) -> bool {
+        matches!(
+            self,
+            ClaudeState::Finished | ClaudeState::Done | ClaudeState::Interrupted | ClaudeState::Stuck | ClaudeState::Answered | ClaudeState::Partial
+        )
+    }
+
     fn as_str(&self) -> &'static str {
         match self {
             ClaudeState::Empty => "empty",
@@ -176,6 +210,16 @@ struct ClaudeWindow {
     /// session (Empty state, welcome screen) from a claude-NAMED window that's
     /// just sitting at a shell — only the latter get deduped away in main().
     claude_running: bool,
+    /// The window is current in an attached session.
+    visible: bool,
+    /// Since the pane was last seen (`@claude_seen`); None if never.
+    hidden_for: Option<std::time::Duration>,
+    pane: PaneIo,
+    /// Its claude exited to free its RAM; fish's `claude` loop waits on `pane.mark` to resume it.
+    hibernated: bool,
+    live: Option<LiveClaude>,
+    scope: Option<PathBuf>,
+    idle_for: Option<std::time::Duration>,
     active_todo: Option<String>,
     draft_content: Option<String>,
     summary: Option<String>,
@@ -503,6 +547,257 @@ fn get_child_pid(shell_pid: u32) -> Option<u32> {
         .min()
 }
 
+/// cgroup dir of the `systemd-run --scope` fish's `claude` wraps each claude in; None for one started outside it, which shares tmux's cgroup.
+fn own_scope(shell_pid: u32) -> Option<PathBuf> {
+    let pid = get_child_pid(shell_pid)?;
+    let raw = fs::read_to_string(format!("/proc/{pid}/cgroup")).ok()?; // exited mid-poll
+    let path = raw.trim().strip_prefix("0::").expect("cgroup v2 only");
+    let name = Path::new(path).file_name()?.to_str().expect("unit names are utf-8");
+    name.starts_with(&format!("run-p{pid}-")).then(|| Path::new("/sys/fs/cgroup").join(path.trim_start_matches('/')))
+}
+
+/// Idle claudes keep allocating and GC-thrashing at 1-2.5 cores each; a frozen cgroup costs nothing and, unlike SIGSTOP,
+/// leaves the shell's job control alone. Frozen, it still holds all its RAM, so one out of sight for HIBERNATE_AFTER exits
+/// instead and fish's `claude` resumes it. `~/.config/tmux/claude_thaw.sh` wakes both on window switch, ahead of this poll.
+/// Input that reaches a claude that can't read it is taken off its tty and retyped once it can: queued text and Enter
+/// arrive as one chunk, which claude reads as a paste and doesn't submit.
+fn sync_sleep(windows: &[ClaudeWindow]) {
+    let knocking = std::cell::OnceCell::new(); // peer sockets with connections queued; `ss` only runs if asked
+    for w in windows {
+        if w.visible && (w.live.is_some() || w.hibernated) {
+            tmux(&["set", "-p", "-t", &w.pane.id, "@claude_seen", &now_epoch().to_string()]);
+        }
+        let stash = PathBuf::from(format!("{}.input", w.pane.mark.display()));
+        if w.hibernated {
+            if !w.visible && queued_input(&w.pane.tty) == 0 {
+                continue;
+            }
+            let typed = drain_input(&w.pane.tty);
+            if !typed.is_empty() {
+                let mut f = fs::OpenOptions::new().create(true).append(true).open(&stash).unwrap_or_else(|e| panic!("open {stash:?}: {e}"));
+                std::io::Write::write_all(&mut f, &typed).unwrap_or_else(|e| panic!("write {stash:?}: {e}"));
+            }
+            wake(&w.pane.mark);
+            continue;
+        }
+        let (Some(live), Some(scope)) = (&w.live, &w.scope) else { continue };
+        let Ok(events) = fs::read_to_string(scope.join("cgroup.events")) else { continue }; // exited since own_scope
+        let frozen = events.lines().any(|l| l == "frozen 1");
+        let knocked = queued_input(&w.pane.tty) > 0 || live.registry.socket.as_ref().is_some_and(|s| knocking.get_or_init(queued_peers).contains(s));
+        if frozen && knocked {
+            let typed = drain_input(&w.pane.tty);
+            set_frozen(scope, false);
+            retype(&w.pane.id, &typed);
+            continue;
+        }
+        if !frozen && live.registry.status.as_deref() == Some("idle") && stash.exists() {
+            let typed = fs::read(&stash).unwrap_or_else(|e| panic!("read {stash:?}: {e}"));
+            fs::remove_file(&stash).unwrap_or_else(|e| panic!("rm {stash:?}: {e}"));
+            retype(&w.pane.id, &typed);
+            continue;
+        }
+        if knocked || w.pane.mark.exists() {
+            continue; // reading input, or on its way out to hibernation
+        }
+        if !w.visible && let Some(flags) = hibernation_flags(w, live) {
+            let state = serde_json::to_value(w.state).expect("ClaudeState serializes").as_str().expect("ClaudeState serializes to a string").to_string();
+            let rec = [live.registry.session_id.clone(), live.transcript.to_str().expect("transcript paths are utf-8").to_string(), state]
+                .into_iter()
+                .chain(flags)
+                .collect::<Vec<_>>()
+                .join("\0");
+            fs::create_dir_all(w.pane.mark.parent().expect("mark sits in a dir")).expect("create claude-hibernate dir");
+            let tmp = PathBuf::from(format!("{}.tmp", w.pane.mark.display()));
+            fs::write(&tmp, rec).unwrap_or_else(|e| panic!("write {tmp:?}: {e}"));
+            fs::rename(&tmp, &w.pane.mark).unwrap_or_else(|e| panic!("rename {tmp:?}: {e}")); // fish reads it whole the moment claude exits
+            if frozen {
+                set_frozen(scope, false);
+            }
+            if unsafe { libc::kill(live.pid as i32, libc::SIGTERM) } != 0 {
+                let e = std::io::Error::last_os_error();
+                assert_eq!(e.raw_os_error(), Some(libc::ESRCH), "SIGTERM {}: {e}", live.pid);
+                fs::remove_file(&w.pane.mark).unwrap_or_else(|e| panic!("rm {:?}: {e}", w.pane.mark)); // it exited on its own: nobody will wait on the marker
+            }
+            continue;
+        }
+        let want = !w.visible && w.state.awaits_me() && w.idle_for.is_some_and(|d| d >= FREEZE_AFTER);
+        if want != frozen {
+            set_frozen(scope, want);
+        }
+    }
+}
+
+/// The resume flags for a claude that may hibernate now; None while anything it holds would die with it.
+fn hibernation_flags(w: &ClaudeWindow, live: &LiveClaude) -> Option<Vec<String>> {
+    let long = |d: Option<std::time::Duration>| d.is_none_or(|d| d >= HIBERNATE_AFTER);
+    if !(w.state.hibernates() && long(w.hidden_for) && w.idle_for.is_some_and(|d| d >= HIBERNATE_AFTER) && live.registry.status.as_deref() == Some("idle")) {
+        return None;
+    }
+    // only fish's `claude` loop resumes it; launched any other way it would just exit
+    let environ = fs::read(format!("/proc/{}/environ", live.pid)).ok()?; // exited mid-poll
+    let mark = environ.split(|&b| b == 0).find_map(|kv| kv.strip_prefix(b"CLAUDE_HIBERNATE_MARK="))?;
+    assert_eq!(Path::new(std::str::from_utf8(mark).expect("paths are utf-8")), w.pane.mark, "fish's `claude` and claude_sessions disagree on the marker path");
+    // the relaunch runs in the dir it started in, which the transcript is filed under
+    if path_to_project_name(&live.registry.cwd) != live.transcript.parent().and_then(|p| p.file_name()).expect("transcripts sit in a project dir").to_string_lossy() {
+        return None;
+    }
+    let flags = resume_flags(&fs::read(format!("/proc/{}/cmdline", live.pid)).ok()?)?; // exited mid-poll
+    let since = (live.registry.started_at_ms / 1000) as i64;
+    (!arms_timers(&live.transcript, since)).then_some(flags)
+}
+
+/// Flags fish's `claude` loop sets anew from the transcript (or drops), by how many values each takes; `--resume` may take none.
+const RESUME_REPLACED: [(&str, usize); 8] =
+    [("--session-id", 1), ("--resume", 1), ("-r", 1), ("--continue", 0), ("-c", 0), ("--model", 1), ("--effort", 1), ("--permission-mode", 1)];
+/// Flags a resume carries over as they were, by how many values each takes (usize::MAX: until the next flag). Any other flag keeps the claude awake.
+const RESUME_KEPT: [(&str, usize); 18] = [
+    ("--append-system-prompt", 1),
+    ("--system-prompt", 1),
+    ("--settings", 1),
+    ("--add-dir", usize::MAX),
+    ("--mcp-config", usize::MAX),
+    ("--strict-mcp-config", 0),
+    ("--allowedTools", usize::MAX),
+    ("--allowed-tools", usize::MAX),
+    ("--disallowedTools", usize::MAX),
+    ("--disallowed-tools", usize::MAX),
+    ("--allow-dangerously-skip-permissions", 0),
+    ("--fallback-model", 1),
+    ("--agent", 1),
+    ("--plugin-dir", 1),
+    ("--verbose", 0),
+    ("--chrome", 0),
+    ("--no-chrome", 0),
+    ("--ide", 0),
+];
+
+/// A claude's launch flags (`/proc/<pid>/cmdline`) less positionals, the opening prompt the transcript already holds, and
+/// less RESUME_REPLACED. `--dangerously-skip-permissions` would force bypass over the mode the session was left in, so it
+/// becomes the flag that only allows it.
+fn resume_flags(cmdline: &[u8]) -> Option<Vec<String>> {
+    let mut args = cmdline.strip_suffix(&[0]).expect("cmdline ends in NUL").split(|&b| b == 0).skip(1).map(|a| String::from_utf8_lossy(a).into_owned()).peekable();
+    let mut flags = Vec::new();
+    while let Some(a) = args.next() {
+        if !a.starts_with('-') {
+            continue;
+        }
+        if a == "--dangerously-skip-permissions" {
+            flags.push("--allow-dangerously-skip-permissions".to_string());
+            continue;
+        }
+        let (keep, arity) = match RESUME_REPLACED.iter().find(|(f, _)| *f == a) {
+            Some(&(f, n)) => (false, if matches!(f, "--resume" | "-r") && args.peek().is_none_or(|v| v.starts_with('-')) { 0 } else { n }),
+            None => (true, RESUME_KEPT.iter().find(|(f, _)| *f == a)?.1),
+        };
+        let mut values = Vec::new();
+        while values.len() < arity && args.peek().is_some_and(|v| arity == 1 || !v.starts_with('-')) {
+            values.push(args.next().expect("peeked"));
+        }
+        if keep {
+            flags.push(a);
+            flags.extend(values);
+        }
+    }
+    Some(flags)
+}
+
+/// In-process timers (ScheduleWakeup, CronCreate) the claude started at `since` armed; they die with it.
+fn arms_timers(transcript: &Path, since: i64) -> bool {
+    let raw = fs::read_to_string(transcript).unwrap_or_else(|e| panic!("read {transcript:?}: {e}"));
+    let wake_horizon = now_epoch() - 3600 - 60; // ScheduleWakeup clamps its delay to an hour
+    raw.lines()
+        .filter_map(|l| {
+            let wakeup = l.contains(r#""name":"ScheduleWakeup","input""#);
+            (wakeup || l.contains(r#""name":"CronCreate","input""#)).then_some((wakeup, l))
+        })
+        .any(|(wakeup, l)| {
+            let v: serde_json::Value = serde_json::from_str(l).unwrap_or_else(|e| panic!("transcript line isn't json ({transcript:?}): {e}"));
+            let at = v["timestamp"].as_str().and_then(rfc3339_epoch).expect("transcript records carry a timestamp");
+            at >= since && (!wakeup || at >= wake_horizon)
+        })
+}
+
+fn set_frozen(scope: &Path, frozen: bool) {
+    let unit = scope.file_name().expect("scope dir has a name").to_str().expect("unit names are utf-8");
+    let verb = if frozen { "freeze" } else { "thaw" };
+    let status = Command::new("systemctl").args(["--user", verb, unit]).status().expect("systemctl runs");
+    assert!(status.success() || !scope.exists(), "systemctl --user {verb} {unit} failed");
+}
+
+fn tmux(args: &[&str]) {
+    let status = Command::new("tmux").args(args).status().expect("tmux runs");
+    assert!(status.success(), "tmux {args:?} failed");
+}
+
+/// Wakes fish's `claude` loop waiting on `mark`. Only the waker that wins the rename signals, so the loop, which waits once
+/// per hibernation, never finds a stale signal later (same dance in claude_thaw.sh).
+fn wake(mark: &Path) {
+    match fs::rename(mark, format!("{}.woken", mark.display())) {
+        Ok(()) => tmux(&["wait-for", "-S", &format!("claude-wake-{}", mark.file_name().expect("mark has a name").to_string_lossy())]),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {} // another waker won
+        Err(e) => panic!("rename {mark:?}: {e}"),
+    }
+}
+
+/// None if the pane closed mid-poll. Never its controlling terminal, never blocking on an empty queue.
+fn open_tty(tty: &Path) -> Option<fs::File> {
+    use std::os::unix::fs::OpenOptionsExt;
+    match fs::OpenOptions::new().read(true).custom_flags(libc::O_NOCTTY | libc::O_NONBLOCK).open(tty) {
+        Ok(f) => Some(f),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+        Err(e) => panic!("open {tty:?}: {e}"),
+    }
+}
+
+/// Bytes waiting on the tty that nothing has read yet.
+fn queued_input(tty: &Path) -> usize {
+    use std::os::fd::AsRawFd;
+    let Some(f) = open_tty(tty) else { return 0 };
+    let mut n: libc::c_int = 0;
+    assert_eq!(unsafe { libc::ioctl(f.as_raw_fd(), libc::FIONREAD, &mut n) }, 0, "FIONREAD {tty:?}: {}", std::io::Error::last_os_error());
+    n as usize
+}
+
+fn drain_input(tty: &Path) -> Vec<u8> {
+    let mut typed = Vec::new();
+    let Some(mut f) = open_tty(tty) else { return typed };
+    match f.read_to_end(&mut typed) {
+        Err(e) if e.kind() != std::io::ErrorKind::WouldBlock => panic!("read {tty:?}: {e}"),
+        _ => typed,
+    }
+}
+
+/// Listening sockets with connections queued: a frozen claude's peers are knocking.
+fn queued_peers() -> HashSet<PathBuf> {
+    let out = Command::new("ss").args(["-xlH"]).output().expect("ss runs");
+    assert!(out.status.success(), "ss -xlH failed");
+    String::from_utf8_lossy(&out.stdout)
+        .lines()
+        .filter_map(|l| {
+            let f: Vec<&str> = l.split_whitespace().collect(); // Netid State Recv-Q Send-Q Local Port Peer Port
+            (f[2] != "0").then(|| PathBuf::from(f[4]))
+        })
+        .collect()
+}
+
+/// Types `bytes` back into the pane with Enter on its own, as claude reads live typing.
+fn retype(pane: &str, bytes: &[u8]) {
+    let send = |b: &[u8]| {
+        let status = Command::new("tmux").args(["send-keys", "-t", pane, "-H"]).args(b.iter().map(|b| format!("{b:02x}"))).status().expect("tmux runs");
+        assert!(status.success(), "tmux send-keys -t {pane} failed");
+    };
+    for chunk in bytes.split_inclusive(|&b| b == b'\r') {
+        let text = chunk.strip_suffix(b"\r").unwrap_or(chunk);
+        if !text.is_empty() {
+            send(text);
+        }
+        if text.len() < chunk.len() {
+            std::thread::sleep(std::time::Duration::from_millis(150));
+            send(b"\r");
+        }
+    }
+}
+
 /// Get the CWD of a process from /proc
 fn get_process_cwd(pid: u32) -> Option<PathBuf> {
     fs::read_link(format!("/proc/{}/cwd", pid)).ok()
@@ -511,7 +806,7 @@ fn get_process_cwd(pid: u32) -> Option<PathBuf> {
 /// Convert a path to Claude's project path format
 /// e.g., /home/v/s/todo -> -home-v-s-todo
 fn path_to_project_name(path: &Path) -> String {
-    path.to_string_lossy().replace('/', "-").replace('_', "-")
+    path.to_string_lossy().chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '-' }).collect()
 }
 
 /// Find todo files matching a session ID and get todo status
@@ -1207,6 +1502,8 @@ struct SessionMetadata {
     idle_for: Option<std::time::Duration>,
     /// None: the session spawned no subagents. Some(live): whether any subagent's meta lacks `finished: true`.
     subagents_live: Option<bool>,
+    pid: u32,
+    registry: RegisteredSession,
 }
 
 #[derive(Deserialize)]
@@ -1238,12 +1535,27 @@ fn subagents_live(session_file: &Path) -> Option<bool> {
 }
 
 /// Claude Code's own pid -> session registry, kept current across /clear and /resume.
-#[derive(Deserialize)]
+#[derive(Debug, Deserialize)]
 struct RegisteredSession {
     #[serde(rename = "sessionId")]
     session_id: String,
     #[serde(rename = "startedAt")]
     started_at_ms: u64,
+    /// "busy" (a turn runs), "waiting" (a dialog wants an answer) or "idle"; absent until first set.
+    status: Option<String>,
+    /// Follows the process around; the transcript stays under the dir it started in.
+    cwd: PathBuf,
+    /// Where peers' SendMessage connects.
+    #[serde(rename = "messagingSocketPath")]
+    socket: Option<PathBuf>,
+}
+
+/// A pane's running claude, as sync_sleep needs it.
+#[derive(Debug)]
+struct LiveClaude {
+    pid: u32,
+    registry: RegisteredSession,
+    transcript: PathBuf,
 }
 
 fn get_session_info_for_pane(shell_pid: u32) -> Option<SessionMetadata> {
@@ -1277,6 +1589,8 @@ fn get_session_info_for_pane(shell_pid: u32) -> Option<SessionMetadata> {
             .ok()
             .and_then(|t| t.elapsed().ok()),
         subagents_live: subagents_live(&session_file),
+        pid: claude_pid,
+        registry: reg,
     })
 }
 
@@ -1461,9 +1775,22 @@ struct Pane {
     window_index: u32,
     /// A claude process is live in this pane (vs. a claude-NAMED window at a shell).
     is_claude_pane: bool,
+    visible: bool,
+    /// Epoch of `@claude_seen`, stamped while visible by sync_sleep and on window switch by claude_thaw.sh.
+    seen: Option<i64>,
+    io: PaneIo,
     pane_pid: u32,
     target: String,
     target_id: String,
+}
+
+/// How to reach a pane's claude while it sleeps.
+#[derive(Debug, Clone)]
+struct PaneIo {
+    id: String,
+    tty: PathBuf,
+    /// `$XDG_RUNTIME_DIR/claude-hibernate/<tmux server pid><pane id>`, the same path fish's `claude` and claude_thaw.sh build.
+    mark: PathBuf,
 }
 
 fn get_claude_windows(vote: bool) -> Vec<ClaudeWindow> {
@@ -1472,7 +1799,7 @@ fn get_claude_windows(vote: bool) -> Vec<ClaudeWindow> {
             "list-panes",
             "-a",
             "-F",
-            "#{session_name}\t#{window_index}\t#{window_name}\t#{pane_current_command}\t#{pane_pid}\t#{session_id}:#{window_id}",
+            "#{session_name}\t#{window_index}\t#{window_name}\t#{pane_current_command}\t#{pane_pid}\t#{session_id}:#{window_id}\t#{window_active}\t#{session_attached}\t#{pane_id}\t#{pid}\t#{pane_tty}\t#{@claude_seen}",
         ])
         .output()
         .expect("Failed to execute tmux");
@@ -1482,11 +1809,12 @@ fn get_claude_windows(vote: bool) -> Vec<ClaudeWindow> {
     }
 
     let stdout = String::from_utf8_lossy(&output.stdout);
+    let marks = PathBuf::from(std::env::var("XDG_RUNTIME_DIR").expect("XDG_RUNTIME_DIR is set in a login session")).join("claude-hibernate");
     let panes: Vec<Pane> = stdout
         .lines()
         .filter_map(|line| {
             let parts: Vec<&str> = line.split('\t').collect();
-            if parts.len() < 6 {
+            if parts.len() < 12 {
                 return None;
             }
 
@@ -1496,10 +1824,11 @@ fn get_claude_windows(vote: bool) -> Vec<ClaudeWindow> {
             let pane_command = parts[3];
             let pane_pid: u32 = parts[4].parse().ok()?;
 
-            // Window must have "claude" in its name OR the pane command must be "claude"
+            // Window must have "claude" in its name OR the pane command must be "claude", or the pane hibernates one
             let is_claude_window = window_name.contains("claude");
             let is_claude_pane = pane_command.contains("claude");
-            if !is_claude_window && !is_claude_pane {
+            let mark = marks.join(format!("{}{}", parts[9], parts[8]));
+            if !is_claude_window && !is_claude_pane && !mark.exists() {
                 return None;
             }
 
@@ -1507,6 +1836,9 @@ fn get_claude_windows(vote: bool) -> Vec<ClaudeWindow> {
                 session: session.to_string(),
                 window_index,
                 is_claude_pane,
+                visible: parts[6] == "1" && parts[7] != "0",
+                seen: (!parts[11].is_empty()).then(|| parts[11].parse().expect("@claude_seen holds an epoch")),
+                io: PaneIo { id: parts[8].to_string(), tty: PathBuf::from(parts[10]), mark },
                 pane_pid,
                 target: format!("{}:{}", session, window_index),
                 target_id: parts[5].to_string(),
@@ -1529,14 +1861,51 @@ fn get_claude_windows(vote: bool) -> Vec<ClaudeWindow> {
         let session = pane.session.as_str();
         let caps = captures.get(&pane.target).unwrap_or(&missing);
         let mut votes = None;
+        // a stamp racing this poll can read a second ahead of now
+        let hidden_for = if pane.visible { Some(std::time::Duration::ZERO) } else { pane.seen.map(|s| std::time::Duration::from_secs((now_epoch() - s).max(0) as u64)) };
 
+        if !is_claude_pane {
+            match fs::read(&pane.io.mark) {
+                Ok(raw) => {
+                    // session id, transcript, state, launch flags: the row as it stood when its claude went
+                    let rec: Vec<&str> = std::str::from_utf8(&raw).expect("marker is utf-8").split('\0').collect();
+                    let transcript = Path::new(rec[1]);
+                    let idle_for = fs::metadata(transcript).and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok());
+                    let state: ClaudeState = serde_json::from_value(serde_json::Value::String(rec[2].to_string())).expect("marker holds a ClaudeState");
+                    claude_windows.push(ClaudeWindow {
+                        session: session.to_string(),
+                        window_index,
+                        target_id: pane.target_id.clone(),
+                        state: if state == ClaudeState::Finished && idle_for.is_some_and(|d| d >= DONE_AFTER) { ClaudeState::Done } else { state },
+                        claude_running: false,
+                        visible: pane.visible,
+                        hidden_for,
+                        pane: pane.io.clone(),
+                        hibernated: true,
+                        live: None,
+                        scope: None,
+                        idle_for,
+                        active_todo: None,
+                        draft_content: None,
+                        summary: get_session_summary(transcript),
+                        model: latest_model(transcript),
+                        context: context_tokens(transcript),
+                        votes: None,
+                    });
+                    continue;
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {} // never hibernated, or woken since list-panes
+                Err(e) => panic!("read {:?}: {e}", pane.io.mark),
+            }
+        }
+
+        let metadata = if is_claude_pane { get_session_info_for_pane(pane_pid) } else { None };
         let (state, active_todo, draft_content, summary, model, context) = if is_claude_pane {
             // Terminal parsing decides the blocking states (Question/Draft/Error)
             // and the working state, but active↔finished flip-flops between tool
             // calls when no spinner is captured. For that one reading we defer to
             // the transcript, which deterministically says whether a turn is still
             // in flight; active todos remain the fallback when it can't decide.
-            let metadata = get_session_info_for_pane(pane_pid);
             let activity = determine_claude_activity(caps, metadata.as_ref().and_then(|m| m.subagents_live));
 
             // A fresh pane has no transcript to deliberate over.
@@ -1631,12 +2000,19 @@ fn get_claude_windows(vote: bool) -> Vec<ClaudeWindow> {
             target_id: pane.target_id.clone(),
             state,
             claude_running: is_claude_pane,
+            visible: pane.visible,
+            hidden_for,
+            pane: pane.io.clone(),
+            hibernated: false,
+            scope: if is_claude_pane { own_scope(pane_pid) } else { None },
+            idle_for: metadata.as_ref().and_then(|m| m.idle_for),
             active_todo,
             draft_content,
             summary,
             model,
             context,
             votes,
+            live: metadata.map(|m| LiveClaude { pid: m.pid, registry: m.registry, transcript: m.file }),
         });
     }
 
@@ -1656,10 +2032,10 @@ struct ActivityResult {
 }
 
 /// Session id from Claude Code's exit chrome ("Resume this session with:" /
-/// "claude --resume <uuid>"). Anchored at line start: a user-TYPED resume
-/// command sits after a prompt glyph and doesn't match.
+/// "claude --resume <uuid>", led by env assignments the session needs, e.g. Code Mode's). Anchored at line start:
+/// a user-TYPED resume command sits after a prompt glyph and doesn't match.
 fn dead_claude_resume_id(tail: &str) -> Option<String> {
-    Regex::new(r"(?m)^claude --resume ([0-9a-f-]{36})\s*$")
+    Regex::new(r"(?m)^(?:\w+=\S* )*claude --resume ([0-9a-f-]{36})\s*$")
         .unwrap()
         .captures_iter(tail)
         .last()
@@ -2432,6 +2808,7 @@ fn main() {
     }
 
     let windows = get_claude_windows(args.vote);
+    sync_sleep(&windows);
 
     // Group windows by session to find sessions with non-empty windows
     let mut session_windows: HashMap<String, Vec<&ClaudeWindow>> = HashMap::new();
@@ -2568,6 +2945,32 @@ mod tests {
     use super::*;
     use std::fs;
     use std::path::{Path, PathBuf};
+
+    #[test]
+    fn a_resume_keeps_launch_flags_but_not_the_opening_prompt_or_what_the_transcript_restores() {
+        let argv = [
+            "/etc/profiles/per-user/v/bin/claude",
+            "--dangerously-skip-permissions",
+            "--append-system-prompt",
+            "be terse",
+            "--permission-mode",
+            "plan",
+            "Plan file: x.md. Select it and submit for approval",
+            "--model",
+            "opus",
+            "--session-id",
+            "d9010131-af87-4374-b100-1e90fd0ebf54",
+            "--settings",
+            "{}",
+        ];
+        let cmdline: Vec<u8> = argv.iter().flat_map(|a| a.bytes().chain([0])).collect();
+        assert_eq!(
+            resume_flags(&cmdline).unwrap(),
+            ["--allow-dangerously-skip-permissions", "--append-system-prompt", "be terse", "--settings", "{}"]
+        );
+        assert_eq!(resume_flags(b"claude\0--resume\0"), Some(vec![]));
+        assert_eq!(resume_flags(b"claude\0--worktree\0w\0"), None);
+    }
 
     /// Cases captured under an older claude code are skipped: its UI is no longer what panes show.
     const OLDEST_CLAUDE_VERSION: [u32; 3] = [2, 1, 154];
