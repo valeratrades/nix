@@ -8,7 +8,7 @@
     # Send SIGTERM first, then SIGKILL after 10s
     enableNotifications = true;
     extraArgs = [
-      "--avoid" "^(\\.claude-unwrapp|tmux: server|sway|Xwayland)$" # a killed claude drops its live turn and background work
+      "--avoid" "^(\\.claude-unwrapp|fish|nvim|tmux: server|sway|Xwayland)$" # a dead shell closes its tmux window; among the avoided, the biggest (a bloated claude) still goes first
       "--prefer" "^(rustc|cc1|cc1plus|ld|ld\\.mold|rust-analyzer|tree-sitter)$"
     ];
   };
