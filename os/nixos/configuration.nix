@@ -418,6 +418,7 @@ in {
     (import (mylib.relativeToRoot "overlays/tree-sitter-memcap.nix"))
     (import (mylib.relativeToRoot "overlays/pandoc.nix"))
     (import (mylib.relativeToRoot "overlays/zathura"))
+    (import (mylib.relativeToRoot "overlays/headless_gate.nix"))
   ];
 
   nix.settings.download-buffer-size = "50G";
