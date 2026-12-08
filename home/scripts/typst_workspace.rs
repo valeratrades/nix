@@ -9,8 +9,8 @@ miette = { version = "7", features = ["fancy"] }
 serde_json = "1.0"
 ---
 
-//! Builds the sway layout for a typst writing session out of a `typst_workspace.nix`
-//! sitting in the current directory:
+//! Builds the sway layout for a typst writing session out of a `.typst_workspace.nix`
+//! sitting in the current directory (an undotted `typst_workspace.nix` gets renamed to it):
 //!
 //! ```text
 //! workspace (splith)
@@ -47,7 +47,7 @@ use std::{
 use miette::{Result, miette};
 use serde_json::Value;
 
-const CONFIG: &str = "typst_workspace.nix";
+const CONFIG: &str = ".typst_workspace.nix";
 const MARK: &str = "_typst_workspace";
 
 /// ponytail: hardcoded split ratios, add config knobs when one is actually wanted
@@ -376,6 +376,14 @@ fn leaf_ids(node: &Value, out: &mut Vec<i64>) {
 /// docs come back as sections in display order; the flat form is a single section
 fn read_config(cwd: &Path) -> Result<(Option<Scope>, Vec<Scope>)> {
 	let path = cwd.join(CONFIG);
+	let undotted = cwd.join(&CONFIG[1..]);
+	if undotted.is_file() {
+		if path.exists() {
+			return Err(miette!("both {CONFIG} and {} in {}; keep one", &CONFIG[1..], cwd.display()));
+		}
+		std::fs::rename(&undotted, &path).map_err(|e| miette!("cannot rename {} to {CONFIG}: {e}", undotted.display()))?;
+		eprintln!("renamed {} to {CONFIG}", &CONFIG[1..]);
+	}
 	if !path.is_file() {
 		return Err(miette!(help = EXAMPLE, "no {CONFIG} in {}", cwd.display()));
 	}
