@@ -74,8 +74,8 @@ struct TodoItem {
 
 /// A Finished pane whose transcript hasn't been touched in this long is Done.
 const DONE_AFTER: std::time::Duration = std::time::Duration::from_secs(45 * 60);
-const FREEZE_AFTER: std::time::Duration = std::time::Duration::from_secs(2 * 60); // outlasts the active↔finished flip-flop between tool calls
-const HIBERNATE_AFTER: std::time::Duration = std::time::Duration::from_secs(10 * 60); // out of sight and transcript-idle; a wake costs ~5 s of startup
+const DORMANT_AFTER: std::time::Duration = std::time::Duration::from_secs(2 * 60); // outlasts the active↔finished flip-flop between tool calls
+const RECLAIM_ABOVE: u64 = 16 << 20; // memory.current of a dormant claude's scope
 
 // The eww palette, named by how loudly a cell should grab me — not by what the
 // cell means. The `error` state draws in COLOR_WARN and that's correct: errors
@@ -97,23 +97,23 @@ const COLOR_TRACE: &str = "#6b6b6b";
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 enum ClaudeState {
-    Empty,    // No claude running (shell prompt)
-    Active,   // Claude is processing (spinner visible)
-    Planning, // Active, with plan mode on
-    Finished, // Claude waiting for input (> prompt, no spinner)
-    Done,     // Finished, but untouched for over DONE_AFTER — a stale wait, not a fresh one
-    Draft,    // User is typing a message (bypass permissions prompt visible)
-    Question, // Claude is asking a question (numbered options visible)
-    Accept,   // Question asking to approve a written plan
-    Merge,    // Question asking to merge a PR
-    Input,    // User has typed text into the live input box (not yet sent)
-    Error,    // Claude hit an error (rate limit, panic, etc.)
-    Limit,    // Session usage limit hit ("You've hit your session limit · resets ...")
+    Empty,       // No claude running (shell prompt)
+    Active,      // Claude is processing (spinner visible)
+    Planning,    // Active, with plan mode on
+    Finished,    // Claude waiting for input (> prompt, no spinner)
+    Done,        // Finished, but untouched for over DONE_AFTER — a stale wait, not a fresh one
+    Draft,       // User is typing a message (bypass permissions prompt visible)
+    Question,    // Claude is asking a question (numbered options visible)
+    Accept,      // Question asking to approve a written plan
+    Merge,       // Question asking to merge a PR
+    Input,       // User has typed text into the live input box (not yet sent)
+    Error,       // Claude hit an error (rate limit, panic, etc.)
+    Limit,       // Session usage limit hit ("You've hit your session limit · resets ...")
     Interrupted, // Turn cut short — aborted by the user (esc), or its process died mid-turn
-    Stuck,    // Finished, but its closing report says the work didn't land (see mod report)
-    Answered, // Finished, but its closing report answers a question I now have to act on
-    Partial,  // Finished, but its closing report says part of the work was skipped
-    Ongoing,  // Turn ended, but a background shell it spawned is still running
+    Stuck,       // Finished, but its closing report says the work didn't land (see mod report)
+    Answered,    // Finished, but its closing report answers a question I now have to act on
+    Partial,     // Finished, but its closing report says part of the work was skipped
+    Ongoing,     // Turn ended, but a background shell it spawned is still running
 }
 
 impl ClaudeState {
@@ -129,13 +129,17 @@ impl ClaudeState {
             None => has_active_todos,
         };
         if working {
-            if plan_mode { ClaudeState::Planning } else { ClaudeState::Active }
+            if plan_mode {
+                ClaudeState::Planning
+            } else {
+                ClaudeState::Active
+            }
         } else {
             ClaudeState::Finished
         }
     }
 
-    /// Nothing moves in the process until I act on it, so it may sit frozen while out of sight.
+    /// Nothing moves in the process until I act on it, so it may go dormant while out of sight.
     fn awaits_me(&self) -> bool {
         match self {
             ClaudeState::Finished
@@ -156,14 +160,6 @@ impl ClaudeState {
             | ClaudeState::Error // retries on its own
             | ClaudeState::Limit => false, // claude-accounts.mjs may rotate and resume it
         }
-    }
-
-    /// All that's left of it is in its transcript, so it may exit and be resumed.
-    fn hibernates(&self) -> bool {
-        matches!(
-            self,
-            ClaudeState::Finished | ClaudeState::Done | ClaudeState::Interrupted | ClaudeState::Stuck | ClaudeState::Answered | ClaudeState::Partial
-        )
     }
 
     fn as_str(&self) -> &'static str {
@@ -212,11 +208,6 @@ struct ClaudeWindow {
     claude_running: bool,
     /// The window is current in an attached session.
     visible: bool,
-    /// Since the pane was last seen (`@claude_seen`); None if never.
-    hidden_for: Option<std::time::Duration>,
-    pane: PaneIo,
-    /// Its claude exited to free its RAM; fish's `claude` loop waits on `pane.mark` to resume it.
-    hibernated: bool,
     live: Option<LiveClaude>,
     scope: Option<PathBuf>,
     idle_for: Option<std::time::Duration>,
@@ -377,7 +368,10 @@ impl fmt::Display for Sessions {
             let state_str = entry.state.as_str();
             let padded_state = format!("{:width$}", state_str, width = max_state_len);
             let votes_prefix = if max_votes_len > 0 {
-                let cell = entry.votes.map(|(k, n)| format!("{k}/{n}")).unwrap_or_default();
+                let cell = entry
+                    .votes
+                    .map(|(k, n)| format!("{k}/{n}"))
+                    .unwrap_or_default();
                 format!("{:>width$} ", cell, width = max_votes_len)
             } else {
                 String::new()
@@ -387,7 +381,11 @@ impl fmt::Display for Sessions {
             // trailing todo/draft/question stays aligned; empty when no session
             // reports a model at all.
             let padded_model = (max_model_len > 0).then(|| {
-                format!("{:width$}", entry.model.as_deref().unwrap_or(""), width = max_model_len)
+                format!(
+                    "{:width$}",
+                    entry.model.as_deref().unwrap_or(""),
+                    width = max_model_len
+                )
             });
 
             // Right-aligned so the magnitudes line up ("12k" under "180k").
@@ -441,35 +439,73 @@ impl fmt::Display for Sessions {
                 //   finished -> COLOR_INFO_GOOD. answered and partial -> COLOR_INFO_ANSWERED.
                 // Every other state stays uncolored — no span, no noise.
                 let state_cell = match entry.state {
-                    ClaudeState::Question | ClaudeState::Accept | ClaudeState::Merge | ClaudeState::Stuck => {
-                        format!("<span foreground=\"{COLOR_ERROR}\">{}</span>", pango_escape(&padded_state))
+                    ClaudeState::Question
+                    | ClaudeState::Accept
+                    | ClaudeState::Merge
+                    | ClaudeState::Stuck => {
+                        format!(
+                            "<span foreground=\"{COLOR_ERROR}\">{}</span>",
+                            pango_escape(&padded_state)
+                        )
                     }
                     ClaudeState::Limit | ClaudeState::Input => {
-                        format!("<span foreground=\"{COLOR_INFO_NEGATIVE}\">{}</span>", pango_escape(&padded_state))
+                        format!(
+                            "<span foreground=\"{COLOR_INFO_NEGATIVE}\">{}</span>",
+                            pango_escape(&padded_state)
+                        )
                     }
                     ClaudeState::Error | ClaudeState::Interrupted => {
-                        format!("<span foreground=\"{COLOR_WARN}\">{}</span>", pango_escape(&padded_state))
+                        format!(
+                            "<span foreground=\"{COLOR_WARN}\">{}</span>",
+                            pango_escape(&padded_state)
+                        )
                     }
                     ClaudeState::Active | ClaudeState::Planning => {
-                        format!("<span foreground=\"{COLOR_INFO_ACTIVE}\">{}</span>", pango_escape(&padded_state))
+                        format!(
+                            "<span foreground=\"{COLOR_INFO_ACTIVE}\">{}</span>",
+                            pango_escape(&padded_state)
+                        )
                     }
                     ClaudeState::Ongoing => {
-                        format!("<span foreground=\"{COLOR_INFO_ONGOING}\">{}</span>", pango_escape(&padded_state))
+                        format!(
+                            "<span foreground=\"{COLOR_INFO_ONGOING}\">{}</span>",
+                            pango_escape(&padded_state)
+                        )
                     }
                     ClaudeState::Finished => {
-                        format!("<span foreground=\"{COLOR_INFO_GOOD}\">{}</span>", pango_escape(&padded_state))
+                        format!(
+                            "<span foreground=\"{COLOR_INFO_GOOD}\">{}</span>",
+                            pango_escape(&padded_state)
+                        )
                     }
                     ClaudeState::Answered | ClaudeState::Partial => {
-                        format!("<span foreground=\"{COLOR_INFO_ANSWERED}\">{}</span>", pango_escape(&padded_state))
+                        format!(
+                            "<span foreground=\"{COLOR_INFO_ANSWERED}\">{}</span>",
+                            pango_escape(&padded_state)
+                        )
                     }
                     ClaudeState::Done => {
-                        format!("<span foreground=\"{COLOR_TRACE}\">{}</span>", pango_escape(&padded_state))
+                        format!(
+                            "<span foreground=\"{COLOR_TRACE}\">{}</span>",
+                            pango_escape(&padded_state)
+                        )
                     }
                     _ => pango_escape(&padded_state),
                 };
-                write!(f, "{}  {}{}", pango_escape(&padded_name), votes_prefix, state_cell)?;
+                write!(
+                    f,
+                    "{}  {}{}",
+                    pango_escape(&padded_name),
+                    votes_prefix,
+                    state_cell
+                )?;
                 if let Some(c) = &padded_context {
-                    write!(f, "  <span foreground=\"{}\">{}</span>", context_color(entry.context), pango_escape(c))?;
+                    write!(
+                        f,
+                        "  <span foreground=\"{}\">{}</span>",
+                        context_color(entry.context),
+                        pango_escape(c)
+                    )?;
                 }
                 if let Some(m) = &padded_model {
                     write!(f, "  {}", pango_escape(m))?;
@@ -482,11 +518,16 @@ impl fmt::Display for Sessions {
                 let colored_state = match entry.state {
                     ClaudeState::Active | ClaudeState::Planning => padded_state.blue(),
                     ClaudeState::Finished => padded_state.green(),
-                    ClaudeState::Answered | ClaudeState::Partial => padded_state.truecolor(0xd0, 0xbe, 0x79),
+                    ClaudeState::Answered | ClaudeState::Partial => {
+                        padded_state.truecolor(0xd0, 0xbe, 0x79)
+                    }
                     ClaudeState::Done => padded_state.bright_black(),
                     ClaudeState::Empty => padded_state.yellow(),
                     ClaudeState::Draft => padded_state.cyan(),
-                    ClaudeState::Question | ClaudeState::Accept | ClaudeState::Merge | ClaudeState::Stuck => padded_state.magenta(),
+                    ClaudeState::Question
+                    | ClaudeState::Accept
+                    | ClaudeState::Merge
+                    | ClaudeState::Stuck => padded_state.magenta(),
                     ClaudeState::Ongoing => padded_state.truecolor(0x3f, 0x8a, 0xa8),
                     ClaudeState::Error | ClaudeState::Interrupted => padded_state.red(),
                     ClaudeState::Limit | ClaudeState::Input => padded_state.white(),
@@ -512,7 +553,11 @@ impl fmt::Display for Sessions {
 const COMPACT_WINDOW: u64 = 500_000;
 
 fn format_tokens(t: u64) -> String {
-    if t >= 1000 { format!("{}k", t / 1000) } else { t.to_string() }
+    if t >= 1000 {
+        format!("{}k", t / 1000)
+    } else {
+        t.to_string()
+    }
 }
 
 /// Warm at 200k — where a session starts feeling its own weight — and red once
@@ -552,156 +597,101 @@ fn own_scope(shell_pid: u32) -> Option<PathBuf> {
     let pid = get_child_pid(shell_pid)?;
     let raw = fs::read_to_string(format!("/proc/{pid}/cgroup")).ok()?; // exited mid-poll
     let path = raw.trim().strip_prefix("0::").expect("cgroup v2 only");
-    let name = Path::new(path).file_name()?.to_str().expect("unit names are utf-8");
-    name.starts_with(&format!("run-p{pid}-")).then(|| Path::new("/sys/fs/cgroup").join(path.trim_start_matches('/')))
+    let name = Path::new(path)
+        .file_name()?
+        .to_str()
+        .expect("unit names are utf-8");
+    name.starts_with(&format!("run-p{pid}-"))
+        .then(|| Path::new("/sys/fs/cgroup").join(path.trim_start_matches('/')))
 }
 
-/// Idle claudes keep allocating and GC-thrashing at 1-2.5 cores each; a frozen cgroup costs nothing and, unlike SIGSTOP,
-/// leaves the shell's job control alone. Frozen, it still holds all its RAM, so one out of sight for HIBERNATE_AFTER exits
-/// instead and fish's `claude` resumes it. `~/.config/tmux/claude_thaw.sh` wakes both on window switch, ahead of this poll.
-/// Input that reaches a claude that can't read it is taken off its tty and retyped once it can: queued text and Enter
-/// arrive as one chunk, which claude reads as a paste and doesn't submit.
+/// Settled claudes out of sight go dormant (hosts/v-laptop/claude-dormant.mjs): SIGUSR1 parks one until its tty has input, a
+/// peer connects or SIGUSR2 lands, and the poll that finds it parked pushes its scope out to swap, again whenever it creeps past
+/// RECLAIM_ABOVE. One shown or running a turn gets SIGUSR2; `~/.config/tmux/claude_wake.sh` sends it on window switch, ahead of this poll.
 fn sync_sleep(windows: &[ClaudeWindow]) {
-    let knocking = std::cell::OnceCell::new(); // peer sockets with connections queued; `ss` only runs if asked
-    for w in windows {
-        if w.visible && (w.live.is_some() || w.hibernated) {
-            tmux(&["set", "-p", "-t", &w.pane.id, "@claude_seen", &now_epoch().to_string()]);
-        }
-        let stash = PathBuf::from(format!("{}.input", w.pane.mark.display()));
-        if w.hibernated {
-            if !w.visible && queued_input(&w.pane.tty) == 0 {
+    std::thread::scope(|threads| {
+        for w in windows {
+            let (Some(live), Some(scope)) = (&w.live, &w.scope) else {
                 continue;
+            };
+            let Some(dormant) = dormancy(live.pid) else {
+                continue;
+            };
+            let settled = !w.visible
+                && w.state.awaits_me()
+                && live.registry.status.as_deref() != Some("busy")
+                && w.idle_for.is_some_and(|d| d >= DORMANT_AFTER);
+            match (dormant, settled) {
+                (false, true)
+                    if !arms_timers(
+                        &live.transcript,
+                        (live.registry.started_at_ms / 1000) as i64,
+                    ) =>
+                {
+                    signal(live.pid, libc::SIGUSR1)
+                }
+                (true, false) => signal(live.pid, libc::SIGUSR2),
+                (true, true) => {
+                    let Ok(current) = fs::read_to_string(scope.join("memory.current")) else {
+                        continue;
+                    }; // exited since own_scope
+                    let current: u64 = current
+                        .trim()
+                        .parse()
+                        .expect("memory.current is a byte count");
+                    if current > RECLAIM_ABOVE {
+                        threads.spawn(move || reclaim(scope, current));
+                    }
+                }
+                _ => {}
             }
-            let typed = drain_input(&w.pane.tty);
-            if !typed.is_empty() {
-                let mut f = fs::OpenOptions::new().create(true).append(true).open(&stash).unwrap_or_else(|e| panic!("open {stash:?}: {e}"));
-                std::io::Write::write_all(&mut f, &typed).unwrap_or_else(|e| panic!("write {stash:?}: {e}"));
-            }
-            wake(&w.pane.mark);
-            continue;
         }
-        let (Some(live), Some(scope)) = (&w.live, &w.scope) else { continue };
-        let Ok(events) = fs::read_to_string(scope.join("cgroup.events")) else { continue }; // exited since own_scope
-        let frozen = events.lines().any(|l| l == "frozen 1");
-        let knocked = queued_input(&w.pane.tty) > 0 || live.registry.socket.as_ref().is_some_and(|s| knocking.get_or_init(queued_peers).contains(s));
-        if frozen && knocked {
-            let typed = drain_input(&w.pane.tty);
-            set_frozen(scope, false);
-            retype(&w.pane.id, &typed);
-            continue;
-        }
-        if !frozen && live.registry.status.as_deref() == Some("idle") && stash.exists() {
-            let typed = fs::read(&stash).unwrap_or_else(|e| panic!("read {stash:?}: {e}"));
-            fs::remove_file(&stash).unwrap_or_else(|e| panic!("rm {stash:?}: {e}"));
-            retype(&w.pane.id, &typed);
-            continue;
-        }
-        if knocked || w.pane.mark.exists() {
-            continue; // reading input, or on its way out to hibernation
-        }
-        if !w.visible && let Some(flags) = hibernation_flags(w, live) {
-            let state = serde_json::to_value(w.state).expect("ClaudeState serializes").as_str().expect("ClaudeState serializes to a string").to_string();
-            let rec = [live.registry.session_id.clone(), live.transcript.to_str().expect("transcript paths are utf-8").to_string(), state]
-                .into_iter()
-                .chain(flags)
-                .collect::<Vec<_>>()
-                .join("\0");
-            fs::create_dir_all(w.pane.mark.parent().expect("mark sits in a dir")).expect("create claude-hibernate dir");
-            let tmp = PathBuf::from(format!("{}.tmp", w.pane.mark.display()));
-            fs::write(&tmp, rec).unwrap_or_else(|e| panic!("write {tmp:?}: {e}"));
-            fs::rename(&tmp, &w.pane.mark).unwrap_or_else(|e| panic!("rename {tmp:?}: {e}")); // fish reads it whole the moment claude exits
-            if frozen {
-                set_frozen(scope, false);
-            }
-            if unsafe { libc::kill(live.pid as i32, libc::SIGTERM) } != 0 {
-                let e = std::io::Error::last_os_error();
-                assert_eq!(e.raw_os_error(), Some(libc::ESRCH), "SIGTERM {}: {e}", live.pid);
-                fs::remove_file(&w.pane.mark).unwrap_or_else(|e| panic!("rm {:?}: {e}", w.pane.mark)); // it exited on its own: nobody will wait on the marker
-            }
-            continue;
-        }
-        let want = !w.visible && w.state.awaits_me() && w.idle_for.is_some_and(|d| d >= FREEZE_AFTER);
-        if want != frozen {
-            set_frozen(scope, want);
-        }
-    }
+    });
 }
 
-/// The resume flags for a claude that may hibernate now; None while anything it holds would die with it.
-fn hibernation_flags(w: &ClaudeWindow, live: &LiveClaude) -> Option<Vec<String>> {
-    let long = |d: Option<std::time::Duration>| d.is_none_or(|d| d >= HIBERNATE_AFTER);
-    if !(w.state.hibernates() && long(w.hidden_for) && w.idle_for.is_some_and(|d| d >= HIBERNATE_AFTER) && live.registry.status.as_deref() == Some("idle")) {
+/// Whether claude-dormant.mjs holds its main thread in poll(2); None if it exited, or can't go dormant (no SIGUSR1 handler: a
+/// build without the patch, or one still starting up).
+fn dormancy(pid: u32) -> Option<bool> {
+    let status = fs::read_to_string(format!("/proc/{pid}/status")).ok()?; // exited mid-poll
+    let caught = status
+        .lines()
+        .find_map(|l| l.strip_prefix("SigCgt:"))
+        .expect("/proc/<pid>/status lists SigCgt");
+    let caught = u64::from_str_radix(caught.trim(), 16).expect("SigCgt is a hex mask");
+    if caught & 1 << (libc::SIGUSR1 - 1) == 0 {
         return None;
     }
-    // only fish's `claude` loop resumes it; launched any other way it would just exit
-    let environ = fs::read(format!("/proc/{}/environ", live.pid)).ok()?; // exited mid-poll
-    let mark = environ.split(|&b| b == 0).find_map(|kv| kv.strip_prefix(b"CLAUDE_HIBERNATE_MARK="))?;
-    assert_eq!(Path::new(std::str::from_utf8(mark).expect("paths are utf-8")), w.pane.mark, "fish's `claude` and claude_sessions disagree on the marker path");
-    // the relaunch runs in the dir it started in, which the transcript is filed under
-    if path_to_project_name(&live.registry.cwd) != live.transcript.parent().and_then(|p| p.file_name()).expect("transcripts sit in a project dir").to_string_lossy() {
-        return None;
-    }
-    let flags = resume_flags(&fs::read(format!("/proc/{}/cmdline", live.pid)).ok()?)?; // exited mid-poll
-    let since = (live.registry.started_at_ms / 1000) as i64;
-    (!arms_timers(&live.transcript, since)).then_some(flags)
+    let wchan = fs::read_to_string(format!("/proc/{pid}/wchan")).ok()?; // exited mid-poll
+    Some(wchan.starts_with("poll_schedule_timeout")) // poll(2)'s sleep; bun's own loop waits in epoll
 }
 
-/// Flags fish's `claude` loop sets anew from the transcript (or drops), by how many values each takes; `--resume` may take none.
-const RESUME_REPLACED: [(&str, usize); 8] =
-    [("--session-id", 1), ("--resume", 1), ("-r", 1), ("--continue", 0), ("-c", 0), ("--model", 1), ("--effort", 1), ("--permission-mode", 1)];
-/// Flags a resume carries over as they were, by how many values each takes (usize::MAX: until the next flag). Any other flag keeps the claude awake.
-const RESUME_KEPT: [(&str, usize); 18] = [
-    ("--append-system-prompt", 1),
-    ("--system-prompt", 1),
-    ("--settings", 1),
-    ("--add-dir", usize::MAX),
-    ("--mcp-config", usize::MAX),
-    ("--strict-mcp-config", 0),
-    ("--allowedTools", usize::MAX),
-    ("--allowed-tools", usize::MAX),
-    ("--disallowedTools", usize::MAX),
-    ("--disallowed-tools", usize::MAX),
-    ("--allow-dangerously-skip-permissions", 0),
-    ("--fallback-model", 1),
-    ("--agent", 1),
-    ("--plugin-dir", 1),
-    ("--verbose", 0),
-    ("--chrome", 0),
-    ("--no-chrome", 0),
-    ("--ide", 0),
-];
-
-/// A claude's launch flags (`/proc/<pid>/cmdline`) less positionals, the opening prompt the transcript already holds, and
-/// less RESUME_REPLACED. `--dangerously-skip-permissions` would force bypass over the mode the session was left in, so it
-/// becomes the flag that only allows it.
-fn resume_flags(cmdline: &[u8]) -> Option<Vec<String>> {
-    let mut args = cmdline.strip_suffix(&[0]).expect("cmdline ends in NUL").split(|&b| b == 0).skip(1).map(|a| String::from_utf8_lossy(a).into_owned()).peekable();
-    let mut flags = Vec::new();
-    while let Some(a) = args.next() {
-        if !a.starts_with('-') {
-            continue;
-        }
-        if a == "--dangerously-skip-permissions" {
-            flags.push("--allow-dangerously-skip-permissions".to_string());
-            continue;
-        }
-        let (keep, arity) = match RESUME_REPLACED.iter().find(|(f, _)| *f == a) {
-            Some(&(f, n)) => (false, if matches!(f, "--resume" | "-r") && args.peek().is_none_or(|v| v.starts_with('-')) { 0 } else { n }),
-            None => (true, RESUME_KEPT.iter().find(|(f, _)| *f == a)?.1),
-        };
-        let mut values = Vec::new();
-        while values.len() < arity && args.peek().is_some_and(|v| arity == 1 || !v.starts_with('-')) {
-            values.push(args.next().expect("peeked"));
-        }
-        if keep {
-            flags.push(a);
-            flags.extend(values);
-        }
+fn signal(pid: u32, sig: libc::c_int) {
+    if unsafe { libc::kill(pid as i32, sig) } != 0 {
+        let e = std::io::Error::last_os_error();
+        assert_eq!(
+            e.raw_os_error(),
+            Some(libc::ESRCH),
+            "kill -{sig} {pid}: {e}"
+        ); // exited mid-poll
     }
-    Some(flags)
 }
 
-/// In-process timers (ScheduleWakeup, CronCreate) the claude started at `since` armed; they die with it.
+/// To the swap partition: zswap's compressed pool is RAM too.
+fn reclaim(scope: &Path, bytes: u64) {
+    for (file, value) in [
+        ("memory.zswap.max", "0".to_string()),
+        ("memory.reclaim", bytes.to_string()),
+    ] {
+        match fs::write(scope.join(file), value) {
+            Ok(()) => {}
+            Err(e) if file == "memory.reclaim" && e.raw_os_error() == Some(libc::EAGAIN) => {} // part of memory.current (page tables, kernel stacks) never leaves
+            Err(_) if !scope.exists() => return, // exited mid-poll
+            Err(e) => panic!("write {file} of {scope:?}: {e}"),
+        }
+    }
+}
+
+/// In-process timers (ScheduleWakeup, CronCreate) the claude started at `since` armed; dormant, it would sleep through them.
 fn arms_timers(transcript: &Path, since: i64) -> bool {
     let raw = fs::read_to_string(transcript).unwrap_or_else(|e| panic!("read {transcript:?}: {e}"));
     let wake_horizon = now_epoch() - 3600 - 60; // ScheduleWakeup clamps its delay to an hour
@@ -711,91 +701,14 @@ fn arms_timers(transcript: &Path, since: i64) -> bool {
             (wakeup || l.contains(r#""name":"CronCreate","input""#)).then_some((wakeup, l))
         })
         .any(|(wakeup, l)| {
-            let v: serde_json::Value = serde_json::from_str(l).unwrap_or_else(|e| panic!("transcript line isn't json ({transcript:?}): {e}"));
-            let at = v["timestamp"].as_str().and_then(rfc3339_epoch).expect("transcript records carry a timestamp");
+            let v: serde_json::Value = serde_json::from_str(l)
+                .unwrap_or_else(|e| panic!("transcript line isn't json ({transcript:?}): {e}"));
+            let at = v["timestamp"]
+                .as_str()
+                .and_then(rfc3339_epoch)
+                .expect("transcript records carry a timestamp");
             at >= since && (!wakeup || at >= wake_horizon)
         })
-}
-
-fn set_frozen(scope: &Path, frozen: bool) {
-    let unit = scope.file_name().expect("scope dir has a name").to_str().expect("unit names are utf-8");
-    let verb = if frozen { "freeze" } else { "thaw" };
-    let status = Command::new("systemctl").args(["--user", verb, unit]).status().expect("systemctl runs");
-    assert!(status.success() || !scope.exists(), "systemctl --user {verb} {unit} failed");
-}
-
-fn tmux(args: &[&str]) {
-    let status = Command::new("tmux").args(args).status().expect("tmux runs");
-    assert!(status.success(), "tmux {args:?} failed");
-}
-
-/// Wakes fish's `claude` loop waiting on `mark`. Only the waker that wins the rename signals, so the loop, which waits once
-/// per hibernation, never finds a stale signal later (same dance in claude_thaw.sh).
-fn wake(mark: &Path) {
-    match fs::rename(mark, format!("{}.woken", mark.display())) {
-        Ok(()) => tmux(&["wait-for", "-S", &format!("claude-wake-{}", mark.file_name().expect("mark has a name").to_string_lossy())]),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {} // another waker won
-        Err(e) => panic!("rename {mark:?}: {e}"),
-    }
-}
-
-/// None if the pane closed mid-poll. Never its controlling terminal, never blocking on an empty queue.
-fn open_tty(tty: &Path) -> Option<fs::File> {
-    use std::os::unix::fs::OpenOptionsExt;
-    match fs::OpenOptions::new().read(true).custom_flags(libc::O_NOCTTY | libc::O_NONBLOCK).open(tty) {
-        Ok(f) => Some(f),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
-        Err(e) => panic!("open {tty:?}: {e}"),
-    }
-}
-
-/// Bytes waiting on the tty that nothing has read yet.
-fn queued_input(tty: &Path) -> usize {
-    use std::os::fd::AsRawFd;
-    let Some(f) = open_tty(tty) else { return 0 };
-    let mut n: libc::c_int = 0;
-    assert_eq!(unsafe { libc::ioctl(f.as_raw_fd(), libc::FIONREAD, &mut n) }, 0, "FIONREAD {tty:?}: {}", std::io::Error::last_os_error());
-    n as usize
-}
-
-fn drain_input(tty: &Path) -> Vec<u8> {
-    let mut typed = Vec::new();
-    let Some(mut f) = open_tty(tty) else { return typed };
-    match f.read_to_end(&mut typed) {
-        Err(e) if e.kind() != std::io::ErrorKind::WouldBlock => panic!("read {tty:?}: {e}"),
-        _ => typed,
-    }
-}
-
-/// Listening sockets with connections queued: a frozen claude's peers are knocking.
-fn queued_peers() -> HashSet<PathBuf> {
-    let out = Command::new("ss").args(["-xlH"]).output().expect("ss runs");
-    assert!(out.status.success(), "ss -xlH failed");
-    String::from_utf8_lossy(&out.stdout)
-        .lines()
-        .filter_map(|l| {
-            let f: Vec<&str> = l.split_whitespace().collect(); // Netid State Recv-Q Send-Q Local Port Peer Port
-            (f[2] != "0").then(|| PathBuf::from(f[4]))
-        })
-        .collect()
-}
-
-/// Types `bytes` back into the pane with Enter on its own, as claude reads live typing.
-fn retype(pane: &str, bytes: &[u8]) {
-    let send = |b: &[u8]| {
-        let status = Command::new("tmux").args(["send-keys", "-t", pane, "-H"]).args(b.iter().map(|b| format!("{b:02x}"))).status().expect("tmux runs");
-        assert!(status.success(), "tmux send-keys -t {pane} failed");
-    };
-    for chunk in bytes.split_inclusive(|&b| b == b'\r') {
-        let text = chunk.strip_suffix(b"\r").unwrap_or(chunk);
-        if !text.is_empty() {
-            send(text);
-        }
-        if text.len() < chunk.len() {
-            std::thread::sleep(std::time::Duration::from_millis(150));
-            send(b"\r");
-        }
-    }
 }
 
 /// Get the CWD of a process from /proc
@@ -806,7 +719,10 @@ fn get_process_cwd(pid: u32) -> Option<PathBuf> {
 /// Convert a path to Claude's project path format
 /// e.g., /home/v/s/todo -> -home-v-s-todo
 fn path_to_project_name(path: &Path) -> String {
-    path.to_string_lossy().chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '-' }).collect()
+    path.to_string_lossy()
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
+        .collect()
 }
 
 /// Find todo files matching a session ID and get todo status
@@ -814,13 +730,23 @@ fn path_to_project_name(path: &Path) -> String {
 fn get_active_todo_from_session(session_id: &str) -> TodoResult {
     let home = match std::env::var("HOME") {
         Ok(h) => h,
-        Err(_) => return TodoResult { has_active_todos: false, display_todo: None },
+        Err(_) => {
+            return TodoResult {
+                has_active_todos: false,
+                display_todo: None,
+            };
+        }
     };
     let todos_dir = PathBuf::from(home).join(".claude/todos");
 
     let entries = match fs::read_dir(&todos_dir) {
         Ok(e) => e,
-        Err(_) => return TodoResult { has_active_todos: false, display_todo: None },
+        Err(_) => {
+            return TodoResult {
+                has_active_todos: false,
+                display_todo: None,
+            };
+        }
     };
 
     // Find todo files that start with this session ID
@@ -849,7 +775,10 @@ fn get_active_todo_from_session(session_id: &str) -> TodoResult {
         }
     }
 
-    TodoResult { has_active_todos: false, display_todo: None }
+    TodoResult {
+        has_active_todos: false,
+        display_todo: None,
+    }
 }
 
 /// Result of reading a todo file
@@ -867,16 +796,29 @@ struct TodoResult {
 fn read_active_todo(path: &Path) -> TodoResult {
     let content = match fs::read_to_string(path) {
         Ok(c) => c,
-        Err(_) => return TodoResult { has_active_todos: false, display_todo: None },
+        Err(_) => {
+            return TodoResult {
+                has_active_todos: false,
+                display_todo: None,
+            };
+        }
     };
     let todos: Vec<TodoItem> = match serde_json::from_str(&content) {
         Ok(t) => t,
-        Err(_) => return TodoResult { has_active_todos: false, display_todo: None },
+        Err(_) => {
+            return TodoResult {
+                has_active_todos: false,
+                display_todo: None,
+            };
+        }
     };
 
     // Empty array means all todos were completed and cleared
     if todos.is_empty() {
-        return TodoResult { has_active_todos: false, display_todo: None };
+        return TodoResult {
+            has_active_todos: false,
+            display_todo: None,
+        };
     }
 
     // Check if there are any non-completed todos (pending or in_progress)
@@ -894,7 +836,10 @@ fn read_active_todo(path: &Path) -> TodoResult {
     // but hasn't marked next as in_progress yet - don't show stale pending
     let has_completed = todos.iter().any(|t| t.status == "completed");
     if has_completed {
-        return TodoResult { has_active_todos, display_todo: None };
+        return TodoResult {
+            has_active_todos,
+            display_todo: None,
+        };
     }
 
     // No completed yet = Claude just created the list, show first pending
@@ -903,7 +848,10 @@ fn read_active_todo(path: &Path) -> TodoResult {
         .find(|t| t.status == "pending")
         .map(|t| t.active_form.clone());
 
-    TodoResult { has_active_todos, display_todo }
+    TodoResult {
+        has_active_todos,
+        display_todo,
+    }
 }
 
 /// What the transcript's last message says about the turn — the deterministic
@@ -929,7 +877,10 @@ enum Tail {
 /// Transcripts reach tens of MB but the answer sits near the end, so only a
 /// tail is read — widened until it holds a whole record `pick` takes, since a
 /// single screenshot tool_result alone can outweigh any fixed window.
-fn scan_tail<T>(session_file: &Path, mut pick: impl FnMut(&serde_json::Value) -> Option<T>) -> Option<T> {
+fn scan_tail<T>(
+    session_file: &Path,
+    mut pick: impl FnMut(&serde_json::Value) -> Option<T>,
+) -> Option<T> {
     let mut file = fs::File::open(session_file).ok()?;
     let len = file.metadata().ok()?.len();
     let mut tail: u64 = 256 * 1024;
@@ -967,11 +918,20 @@ fn transcript_tail(session_file: &Path, proc_start: Option<std::time::SystemTime
     // strict `<`, so the ambiguous same-second case reads as alive — a wrong
     // Active self-corrects on the next poll, a wrong Died never does.
     let outlived_by_process = |v: &serde_json::Value| -> bool {
-        let Some(start) = proc_start else { return false };
-        let Some(ts) = v.get("timestamp").and_then(|x| x.as_str()).and_then(rfc3339_epoch) else {
+        let Some(start) = proc_start else {
+            return false;
+        };
+        let Some(ts) = v
+            .get("timestamp")
+            .and_then(|x| x.as_str())
+            .and_then(rfc3339_epoch)
+        else {
             return false; // pre-timestamp transcripts: no evidence either way
         };
-        let start = start.duration_since(std::time::UNIX_EPOCH).expect("process started after 1970").as_secs();
+        let start = start
+            .duration_since(std::time::UNIX_EPOCH)
+            .expect("process started after 1970")
+            .as_secs();
         ts < start as i64
     };
 
@@ -988,18 +948,29 @@ fn transcript_tail(session_file: &Path, proc_start: Option<std::time::SystemTime
         if role == "assistant" {
             // Non-error synthetic turns are the harness's bookkeeping, not the model's: resume
             // stamps "No response requested." over a turn the previous process died in.
-            if v.get("message").and_then(|m| m.get("model")).and_then(|x| x.as_str()) == Some("<synthetic>")
+            if v.get("message")
+                .and_then(|m| m.get("model"))
+                .and_then(|x| x.as_str())
+                == Some("<synthetic>")
                 && v.get("isApiErrorMessage").and_then(|x| x.as_bool()) != Some(true)
             {
                 return None;
             }
             // A completed turn ends with a non-tool stop_reason; "tool_use" means
             // a tool call is outstanding, i.e. still working.
-            let pending = v.get("message").and_then(|m| m.get("stop_reason")).and_then(|x| x.as_str()) == Some("tool_use");
+            let pending = v
+                .get("message")
+                .and_then(|m| m.get("stop_reason"))
+                .and_then(|x| x.as_str())
+                == Some("tool_use");
             if !pending {
                 return Some(Tail::Idle);
             }
-            return Some(if outlived_by_process(v) { Tail::Died } else { Tail::Working });
+            return Some(if outlived_by_process(v) {
+                Tail::Died
+            } else {
+                Tail::Working
+            });
         }
         // Transcript-only notices never wake the model, so no reply is coming.
         // Resume's "didn't finish before the previous session ended" is one: a
@@ -1018,7 +989,10 @@ fn transcript_tail(session_file: &Path, proc_start: Option<std::time::SystemTime
         // what an abandoned pre-/clear transcript ends on, and reading it as
         // working flips a Finished pane to Active.
         let content = v.get("message").and_then(|m| m.get("content"));
-        if content.map(|c| c.to_string().contains("[Request interrupted by user")).unwrap_or(false) {
+        if content
+            .map(|c| c.to_string().contains("[Request interrupted by user"))
+            .unwrap_or(false)
+        {
             return Some(Tail::Idle);
         }
         let failed_tool = content
@@ -1030,7 +1004,11 @@ fn transcript_tail(session_file: &Path, proc_start: Option<std::time::SystemTime
                 })
             })
             .unwrap_or(false);
-        Some(if failed_tool || outlived_by_process(v) { Tail::Died } else { Tail::Working })
+        Some(if failed_tool || outlived_by_process(v) {
+            Tail::Died
+        } else {
+            Tail::Working
+        })
     })
 }
 
@@ -1038,15 +1016,21 @@ fn transcript_tail(session_file: &Path, proc_start: Option<std::time::SystemTime
 /// effort that turn ran at ("claude-opus-5-5" -> "opus-5-5 (low)"). Synthetic messages carry
 /// model "<synthetic>" — skipped so the reported model is a real one the user actually ran.
 fn latest_model(session_file: &Path) -> Option<String> {
-    scan_tail(session_file, |v| match v.get("message").and_then(|m| m.get("model")).and_then(|x| x.as_str()) {
-        Some(m) if m != "<synthetic>" => {
-            let m = m.strip_prefix("claude-").unwrap_or(m);
-            Some(match v.get("effort").and_then(|x| x.as_str()) {
-                Some(effort) => format!("{m} ({effort})"),
-                None => m.to_string(), // older transcripts carry no effort
-            })
+    scan_tail(session_file, |v| {
+        match v
+            .get("message")
+            .and_then(|m| m.get("model"))
+            .and_then(|x| x.as_str())
+        {
+            Some(m) if m != "<synthetic>" => {
+                let m = m.strip_prefix("claude-").unwrap_or(m);
+                Some(match v.get("effort").and_then(|x| x.as_str()) {
+                    Some(effort) => format!("{m} ({effort})"),
+                    None => m.to_string(), // older transcripts carry no effort
+                })
+            }
+            _ => None,
         }
-        _ => None,
     })
 }
 
@@ -1058,7 +1042,11 @@ fn context_tokens(session_file: &Path) -> Option<u64> {
         if v.get("isSidechain").and_then(|x| x.as_bool()) == Some(true) {
             return None;
         }
-        if v.get("message").and_then(|m| m.get("model")).and_then(|x| x.as_str()) == Some("<synthetic>") {
+        if v.get("message")
+            .and_then(|m| m.get("model"))
+            .and_then(|x| x.as_str())
+            == Some("<synthetic>")
+        {
             return None; // never sent to the API, so billed at zero (e.g. the limit-hit notice)
         }
         let usage = v.get("message").and_then(|m| m.get("usage"))?;
@@ -1146,7 +1134,10 @@ Answer with exactly one word: finished, answered, stuck, or partial.";
 
         let of = if vote { 3 } else { 1 };
         let mut cache = load();
-        if let Some(hit) = cache.get(&key).filter(|e| e.mtime == mtime && e.prompt == prompt_id() && e.of == of) {
+        if let Some(hit) = cache
+            .get(&key)
+            .filter(|e| e.mtime == mtime && e.prompt == prompt_id() && e.of == of)
+        {
             return hit.tally;
         }
 
@@ -1156,9 +1147,21 @@ Answer with exactly one word: finished, answered, stuck, or partial.";
         let tally = last_report(session_file).and_then(|r| {
             let votes = samples(&r, of);
             let verdict = votes.iter().copied().max()?; // the most severe vote wins, see README
-            Some(Tally { verdict, votes: votes.iter().filter(|&&v| v == verdict).count(), of })
+            Some(Tally {
+                verdict,
+                votes: votes.iter().filter(|&&v| v == verdict).count(),
+                of,
+            })
         });
-        cache.insert(key, Entry { mtime, prompt: prompt_id(), of, tally });
+        cache.insert(
+            key,
+            Entry {
+                mtime,
+                prompt: prompt_id(),
+                of,
+                tally,
+            },
+        );
         save(&cache);
         tally
     }
@@ -1222,7 +1225,10 @@ Answer with exactly one word: finished, answered, stuck, or partial.";
                     let is_tool_result = v["message"]["content"]
                         .as_array()
                         .is_some_and(|c| c.iter().any(|b| b["type"] == "tool_result"));
-                    if is_tool_result || v["isMeta"].as_bool() == Some(true) || v["isCompactSummary"].as_bool() == Some(true) {
+                    if is_tool_result
+                        || v["isMeta"].as_bool() == Some(true)
+                        || v["isCompactSummary"].as_bool() == Some(true)
+                    {
                         continue;
                     }
                     match v["origin"]["kind"].as_str() {
@@ -1278,13 +1284,19 @@ Answer with exactly one word: finished, answered, stuck, or partial.";
         while !prompt.is_char_boundary(end) {
             end -= 1;
         }
-        Some(Some(format!("<prompt>\n{}\n</prompt>\n\n{report}", prompt[..end].trim())))
+        Some(Some(format!(
+            "<prompt>\n{}\n</prompt>\n\n{report}",
+            prompt[..end].trim()
+        )))
     }
 
     /// A closing that ends on a `---` block asks the user for steps it can't go on without.
     /// The convention is declared in ~/nix/home/config/claude/CLAUDE.md; drop this if it goes from there.
     fn hands_off(report: &str) -> bool {
-        report.trim_end().rsplit_once("\n---\n").is_some_and(|(_, steps)| !steps.trim_start().contains("\n\n"))
+        report
+            .trim_end()
+            .rsplit_once("\n---\n")
+            .is_some_and(|(_, steps)| !steps.trim_start().contains("\n\n"))
     }
 
     /// `n` concurrent judgements; a call that fails or answers off-format is a missing vote.
@@ -1293,22 +1305,47 @@ Answer with exactly one word: finished, answered, stuck, or partial.";
         // ollama models don't hold the format well enough. The budget is per
         // TOKENIZER, not per word, and a
         // truncated verdict parses as None, i.e. silently no verdict at all.
-        let client = ask_llm::Client::default().model(ask_llm::Model::Fast).max_tokens(8);
-        let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().expect("current-thread runtime builds with no OS resources to fail on");
+        let client = ask_llm::Client::default()
+            .model(ask_llm::Model::Fast)
+            .max_tokens(8);
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .expect("current-thread runtime builds with no OS resources to fail on");
         let hands_off = hands_off(report);
         let note = if hands_off { HANDS_OFF } else { "" };
         let message = format!("{SYSTEM}{note}\n\n---\n\n{report}");
         let sample = async || {
-            let response = tokio::time::timeout(TIMEOUT, client.ask(message.clone())).await.ok()?.ok()?;
-            parse(&response.text).map(|v| if hands_off { v.max(Verdict::Partial) } else { v })
+            let response = tokio::time::timeout(TIMEOUT, client.ask(message.clone()))
+                .await
+                .ok()?
+                .ok()?;
+            parse(&response.text).map(|v| {
+                if hands_off {
+                    v.max(Verdict::Partial)
+                } else {
+                    v
+                }
+            })
         };
-        runtime.block_on(futures::future::join_all((0..n).map(|_| sample()))).into_iter().flatten().collect()
+        runtime
+            .block_on(futures::future::join_all((0..n).map(|_| sample())))
+            .into_iter()
+            .flatten()
+            .collect()
     }
 
     /// First word only — the verdict leads, and the model sometimes tacks on a
     /// justification the 4-token budget then cuts mid-sentence.
     fn parse(answer: &str) -> Option<Verdict> {
-        match answer.trim().split_whitespace().next()?.trim_matches(['"', '.', '`', '*']).to_lowercase().as_str() {
+        match answer
+            .trim()
+            .split_whitespace()
+            .next()?
+            .trim_matches(['"', '.', '`', '*'])
+            .to_lowercase()
+            .as_str()
+        {
             "finished" => Some(Verdict::Finished),
             "answered" => Some(Verdict::Answered),
             "stuck" => Some(Verdict::Stuck),
@@ -1333,8 +1370,12 @@ Answer with exactly one word: finished, answered, stuck, or partial.";
     }
 
     fn load() -> HashMap<String, Entry> {
-        let Some(p) = cache_path() else { return HashMap::new() };
-        let Ok(s) = fs::read_to_string(&p) else { return HashMap::new() };
+        let Some(p) = cache_path() else {
+            return HashMap::new();
+        };
+        let Ok(s) = fs::read_to_string(&p) else {
+            return HashMap::new();
+        };
         serde_json::from_str(&s).unwrap_or_default()
     }
 
@@ -1354,22 +1395,37 @@ Answer with exactly one word: finished, answered, stuck, or partial.";
 
         #[test]
         fn closing_text_is_read_past_a_thinking_only_turn() {
-            let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/2.1.154");
-            let raw = fs::read_to_string(dir.join("finished__idle_pane_own_transcript.jsonl")).unwrap();
-            let report = extract_last_text(&raw.lines().collect::<Vec<_>>()).unwrap().unwrap();
-            assert!(report.contains("</prompt>\n\nDone, all green."), "got {report:?}");
+            let dir =
+                std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/2.1.154");
+            let raw =
+                fs::read_to_string(dir.join("finished__idle_pane_own_transcript.jsonl")).unwrap();
+            let report = extract_last_text(&raw.lines().collect::<Vec<_>>())
+                .unwrap()
+                .unwrap();
+            assert!(
+                report.contains("</prompt>\n\nDone, all green."),
+                "got {report:?}"
+            );
         }
 
         #[test]
         fn a_turn_still_holding_a_tool_call_yields_no_report() {
-            let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/2.1.154");
-            let raw = fs::read_to_string(dir.join("finished__stale_interrupt_marker.jsonl")).unwrap();
-            assert_eq!(extract_last_text(&raw.lines().collect::<Vec<_>>()), Some(None));
+            let dir =
+                std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/2.1.154");
+            let raw =
+                fs::read_to_string(dir.join("finished__stale_interrupt_marker.jsonl")).unwrap();
+            assert_eq!(
+                extract_last_text(&raw.lines().collect::<Vec<_>>()),
+                Some(None)
+            );
         }
 
         #[test]
         fn the_opening_prompt_is_kept_however_far_back_it_sits() {
-            let path = std::env::temp_dir().join(format!("claude_sessions_far_prompt_{}.jsonl", std::process::id()));
+            let path = std::env::temp_dir().join(format!(
+                "claude_sessions_far_prompt_{}.jsonl",
+                std::process::id()
+            ));
             let records = [
                 serde_json::json!({"type": "user", "origin": {"kind": "human"}, "message": {"content": "log me in"}}),
                 serde_json::json!({"type": "attachment", "content": "x".repeat(1024 * 1024)}),
@@ -1378,7 +1434,10 @@ Answer with exactly one word: finished, answered, stuck, or partial.";
             fs::write(&path, records.map(|r| r.to_string()).join("\n")).unwrap();
             let report = last_report(&path).unwrap();
             fs::remove_file(&path).unwrap();
-            assert!(report.starts_with("<prompt>\nlog me in\n</prompt>"), "got {report:?}");
+            assert!(
+                report.starts_with("<prompt>\nlog me in\n</prompt>"),
+                "got {report:?}"
+            );
         }
 
         /// A safety-classifier interruption is an `isMeta` user row with no `origin.kind`; read as
@@ -1392,8 +1451,13 @@ Answer with exactly one word: finished, answered, stuck, or partial.";
                 serde_json::json!({"type": "assistant", "message": {"content": [{"type": "text", "text": "I won't translate this one."}]}}),
             ];
             let lines = records.map(|r| r.to_string());
-            let report = extract_last_text(&lines.iter().map(String::as_str).collect::<Vec<_>>()).unwrap().unwrap();
-            assert!(report.starts_with("<prompt>\ntranslate this script\n</prompt>"), "got {report:?}");
+            let report = extract_last_text(&lines.iter().map(String::as_str).collect::<Vec<_>>())
+                .unwrap()
+                .unwrap();
+            assert!(
+                report.starts_with("<prompt>\ntranslate this script\n</prompt>"),
+                "got {report:?}"
+            );
         }
 
         /// A fixture may open with an HTML comment explaining why its verdict is what it is.
@@ -1402,7 +1466,9 @@ Answer with exactly one word: finished, answered, stuck, or partial.";
         fn split_note(raw: &str) -> (Option<String>, String) {
             let raw = raw.trim_start();
             match raw.strip_prefix("<!--").and_then(|r| r.split_once("-->")) {
-                Some((note, body)) => (Some(note.trim().to_string()), body.trim_start().to_string()),
+                Some((note, body)) => {
+                    (Some(note.trim().to_string()), body.trim_start().to_string())
+                }
                 None => (None, raw.to_string()),
             }
         }
@@ -1417,15 +1483,26 @@ Answer with exactly one word: finished, answered, stuck, or partial.";
             let mut budget = 0;
             for file in crate::tests::versioned_cases("reports", "md") {
                 let stem = file.file_stem().unwrap().to_string_lossy().to_string();
-                let verdict = |name: &str| parse(name).unwrap_or_else(|| panic!("report {stem:?}: unknown verdict {name:?}"));
+                let verdict = |name: &str| {
+                    parse(name)
+                        .unwrap_or_else(|| panic!("report {stem:?}: unknown verdict {name:?}"))
+                };
                 let mut names = stem.split("__").next().unwrap().split('+');
                 let primary = verdict(names.next().unwrap());
                 let mut allowed = HashMap::from([(primary, 0)]);
                 for secondary in names {
                     let (name, loss) = secondary.split_at(secondary.len().saturating_sub(1));
-                    let loss: u32 = loss.parse().unwrap_or_else(|_| panic!("report {stem:?}: {secondary:?} needs a trailing loss 1..=3"));
-                    assert!((1..=3).contains(&loss), "report {stem:?}: {secondary:?} loss outside 1..=3");
-                    assert!(allowed.insert(verdict(name), loss).is_none(), "report {stem:?}: {name:?} listed twice");
+                    let loss: u32 = loss.parse().unwrap_or_else(|_| {
+                        panic!("report {stem:?}: {secondary:?} needs a trailing loss 1..=3")
+                    });
+                    assert!(
+                        (1..=3).contains(&loss),
+                        "report {stem:?}: {secondary:?} loss outside 1..=3"
+                    );
+                    assert!(
+                        allowed.insert(verdict(name), loss).is_none(),
+                        "report {stem:?}: {name:?} listed twice"
+                    );
                 }
                 budget += allowed.values().max().unwrap();
 
@@ -1435,11 +1512,19 @@ Answer with exactly one word: finished, answered, stuck, or partial.";
                     [v] if allowed.contains_key(v) => *v,
                     _ => {
                         let votes = samples(&report, 3);
-                        let consensus = votes.iter().copied().find(|v| votes.iter().filter(|&w| w == v).count() >= 2);
+                        let consensus = votes
+                            .iter()
+                            .copied()
+                            .find(|v| votes.iter().filter(|&w| w == v).count() >= 2);
                         match consensus.filter(|v| allowed.contains_key(v)) {
                             Some(v) => v,
                             None => {
-                                misses.push(format!("{stem}: votes {votes:?}{}", note.as_deref().map(|n| format!("\n    note: {n}")).unwrap_or_default()));
+                                misses.push(format!(
+                                    "{stem}: votes {votes:?}{}",
+                                    note.as_deref()
+                                        .map(|n| format!("\n    note: {n}"))
+                                        .unwrap_or_default()
+                                ));
                                 continue;
                             }
                         }
@@ -1458,7 +1543,11 @@ Answer with exactly one word: finished, answered, stuck, or partial.";
                 }
             }
             std::io::Write::write_all(&mut std::io::stderr(), summary.as_bytes()).unwrap(); // raw stderr escapes libtest's capture, so a passing run still shows drift
-            assert!(misses.is_empty(), "misjudged reports:\n{}", misses.join("\n"));
+            assert!(
+                misses.is_empty(),
+                "misjudged reports:\n{}",
+                misses.join("\n")
+            );
         }
 
         #[test]
@@ -1472,13 +1561,25 @@ Answer with exactly one word: finished, answered, stuck, or partial.";
 
 /// The session's own title: the latest `/rename`, else the latest one Claude Code generated.
 fn get_session_summary(session_file: &Path) -> Option<String> {
-    let field = |kind: &'static str, key: &'static str| move |v: &serde_json::Value| match v.get("type")?.as_str()? {
-        t if t == kind => Some(v[key].as_str().unwrap_or_else(|| panic!("{kind} record without {key}: {v}")).to_string()),
-        _ => None,
+    let field = |kind: &'static str, key: &'static str| {
+        move |v: &serde_json::Value| match v.get("type")?.as_str()? {
+            t if t == kind => Some(
+                v[key]
+                    .as_str()
+                    .unwrap_or_else(|| panic!("{kind} record without {key}: {v}"))
+                    .to_string(),
+            ),
+            _ => None,
+        }
     };
-    let title = scan_tail(session_file, field("custom-title", "customTitle")).or_else(|| scan_tail(session_file, field("ai-title", "aiTitle")))?;
+    let title = scan_tail(session_file, field("custom-title", "customTitle"))
+        .or_else(|| scan_tail(session_file, field("ai-title", "aiTitle")))?;
     let max_len = 50;
-    Some(if title.chars().count() > max_len { format!("{}...", title.chars().take(max_len).collect::<String>()) } else { title })
+    Some(if title.chars().count() > max_len {
+        format!("{}...", title.chars().take(max_len).collect::<String>())
+    } else {
+        title
+    })
 }
 
 /// Check if a session file has actual conversation content (not just file-history-snapshot)
@@ -1522,11 +1623,17 @@ fn subagents_live(session_file: &Path) -> Option<bool> {
     let mut live = false;
     for entry in entries {
         let path = entry.expect("readdir entry").path();
-        if !path.file_name().expect("dir entry has a name").to_string_lossy().ends_with(".meta.json") {
+        if !path
+            .file_name()
+            .expect("dir entry has a name")
+            .to_string_lossy()
+            .ends_with(".meta.json")
+        {
             continue;
         }
         let raw = fs::read_to_string(&path).unwrap_or_else(|e| panic!("read {path:?}: {e}"));
-        let meta: SubagentMeta = serde_json::from_str(&raw).unwrap_or_else(|e| panic!("subagent meta schema changed ({path:?}): {e}"));
+        let meta: SubagentMeta = serde_json::from_str(&raw)
+            .unwrap_or_else(|e| panic!("subagent meta schema changed ({path:?}): {e}"));
         any = true;
         // #TEST: a subagent stopped on a question or limit may or may not be written `finished: true`; here `finished` means only "not active/ongoing".
         live |= meta.finished != Some(true);
@@ -1543,11 +1650,6 @@ struct RegisteredSession {
     started_at_ms: u64,
     /// "busy" (a turn runs), "waiting" (a dialog wants an answer) or "idle"; absent until first set.
     status: Option<String>,
-    /// Follows the process around; the transcript stays under the dir it started in.
-    cwd: PathBuf,
-    /// Where peers' SendMessage connects.
-    #[serde(rename = "messagingSocketPath")]
-    socket: Option<PathBuf>,
 }
 
 /// A pane's running claude, as sync_sleep needs it.
@@ -1563,14 +1665,19 @@ fn get_session_info_for_pane(shell_pid: u32) -> Option<SessionMetadata> {
     let claude_dir = PathBuf::from(std::env::var("HOME").expect("HOME is set")).join(".claude");
     // Absent until the process registers itself, a moment after launch.
     let raw = fs::read_to_string(claude_dir.join(format!("sessions/{claude_pid}.json"))).ok()?;
-    let reg: RegisteredSession = serde_json::from_str(&raw).unwrap_or_else(|e| panic!("claude session registry schema changed: {e}"));
+    let reg: RegisteredSession = serde_json::from_str(&raw)
+        .unwrap_or_else(|e| panic!("claude session registry schema changed: {e}"));
     let proc_start = std::time::UNIX_EPOCH + std::time::Duration::from_millis(reg.started_at_ms);
 
     // Registry `cwd` follows the process around; the transcript stays under the dir it was started in.
     // Absent before the first message: v2 creates the .jsonl lazily.
     let session_file = fs::read_dir(claude_dir.join("projects"))
         .expect("~/.claude/projects exists once any session ran")
-        .map(|e| e.expect("readdir entry").path().join(format!("{}.jsonl", reg.session_id)))
+        .map(|e| {
+            e.expect("readdir entry")
+                .path()
+                .join(format!("{}.jsonl", reg.session_id))
+        })
         .find(|p| p.exists())?;
 
     let todo_result = get_active_todo_from_session(&reg.session_id);
@@ -1658,13 +1765,18 @@ fn run_batch(sentinel: &str, targets: &[String]) -> HashMap<String, PaneCapture>
             args.push("-p".to_string());
             // tmux resolves the target itself, so the chunk carries its own
             // identity and can't be attributed by position.
-            args.push(format!("{sentinel} #{{session_name}}:#{{window_index}} {kind}"));
+            args.push(format!(
+                "{sentinel} #{{session_name}}:#{{window_index}} {kind}"
+            ));
         }
     }
 
     // Not gated on exit status: an aborted chain still wrote every command
     // before the failing one.
-    let output = Command::new("tmux").args(&args).output().expect("Failed to execute tmux");
+    let output = Command::new("tmux")
+        .args(&args)
+        .output()
+        .expect("Failed to execute tmux");
     parse_batch(sentinel, targets, &String::from_utf8_lossy(&output.stdout))
 }
 
@@ -1694,7 +1806,10 @@ fn parse_batch(sentinel: &str, requested: &[String], stdout: &str) -> HashMap<St
             .find(|(k, _)| *k == kind)
             .unwrap_or_else(|| panic!("capture marker names unknown kind {kind:?}"))
             .0;
-        chunks.entry(target.to_string()).or_default().insert(kind, std::mem::take(&mut body));
+        chunks
+            .entry(target.to_string())
+            .or_default()
+            .insert(kind, std::mem::take(&mut body));
     }
 
     chunks
@@ -1764,7 +1879,11 @@ mod batch_tests {
     fn a_marker_from_another_run_is_ordinary_pane_content() {
         let targets = ["a:1"];
         let impostor = "@@nrc-99-1@@ z:9 plain\n";
-        let got = parse_batch(S, &requested(&targets), &(impostor.to_string() + &stream(&targets)));
+        let got = parse_batch(
+            S,
+            &requested(&targets),
+            &(impostor.to_string() + &stream(&targets)),
+        );
         assert_eq!(got.len(), 1);
         assert_eq!(got["a:1"].plain, format!("{impostor}body of a:1 plain\n"));
     }
@@ -1776,21 +1895,9 @@ struct Pane {
     /// A claude process is live in this pane (vs. a claude-NAMED window at a shell).
     is_claude_pane: bool,
     visible: bool,
-    /// Epoch of `@claude_seen`, stamped while visible by sync_sleep and on window switch by claude_thaw.sh.
-    seen: Option<i64>,
-    io: PaneIo,
     pane_pid: u32,
     target: String,
     target_id: String,
-}
-
-/// How to reach a pane's claude while it sleeps.
-#[derive(Debug, Clone)]
-struct PaneIo {
-    id: String,
-    tty: PathBuf,
-    /// `$XDG_RUNTIME_DIR/claude-hibernate/<tmux server pid><pane id>`, the same path fish's `claude` and claude_thaw.sh build.
-    mark: PathBuf,
 }
 
 fn get_claude_windows(vote: bool) -> Vec<ClaudeWindow> {
@@ -1799,7 +1906,7 @@ fn get_claude_windows(vote: bool) -> Vec<ClaudeWindow> {
             "list-panes",
             "-a",
             "-F",
-            "#{session_name}\t#{window_index}\t#{window_name}\t#{pane_current_command}\t#{pane_pid}\t#{session_id}:#{window_id}\t#{window_active}\t#{session_attached}\t#{pane_id}\t#{pid}\t#{pane_tty}\t#{@claude_seen}",
+            "#{session_name}\t#{window_index}\t#{window_name}\t#{pane_current_command}\t#{pane_pid}\t#{session_id}:#{window_id}\t#{window_active}\t#{session_attached}",
         ])
         .output()
         .expect("Failed to execute tmux");
@@ -1809,12 +1916,11 @@ fn get_claude_windows(vote: bool) -> Vec<ClaudeWindow> {
     }
 
     let stdout = String::from_utf8_lossy(&output.stdout);
-    let marks = PathBuf::from(std::env::var("XDG_RUNTIME_DIR").expect("XDG_RUNTIME_DIR is set in a login session")).join("claude-hibernate");
     let panes: Vec<Pane> = stdout
         .lines()
         .filter_map(|line| {
             let parts: Vec<&str> = line.split('\t').collect();
-            if parts.len() < 12 {
+            if parts.len() < 8 {
                 return None;
             }
 
@@ -1824,11 +1930,10 @@ fn get_claude_windows(vote: bool) -> Vec<ClaudeWindow> {
             let pane_command = parts[3];
             let pane_pid: u32 = parts[4].parse().ok()?;
 
-            // Window must have "claude" in its name OR the pane command must be "claude", or the pane hibernates one
+            // Window must have "claude" in its name OR the pane command must be "claude"
             let is_claude_window = window_name.contains("claude");
             let is_claude_pane = pane_command.contains("claude");
-            let mark = marks.join(format!("{}{}", parts[9], parts[8]));
-            if !is_claude_window && !is_claude_pane && !mark.exists() {
+            if !is_claude_window && !is_claude_pane {
                 return None;
             }
 
@@ -1837,8 +1942,6 @@ fn get_claude_windows(vote: bool) -> Vec<ClaudeWindow> {
                 window_index,
                 is_claude_pane,
                 visible: parts[6] == "1" && parts[7] != "0",
-                seen: (!parts[11].is_empty()).then(|| parts[11].parse().expect("@claude_seen holds an epoch")),
-                io: PaneIo { id: parts[8].to_string(), tty: PathBuf::from(parts[10]), mark },
                 pane_pid,
                 target: format!("{}:{}", session, window_index),
                 target_id: parts[5].to_string(),
@@ -1857,56 +1960,29 @@ fn get_claude_windows(vote: bool) -> Vec<ClaudeWindow> {
     let mut claude_windows = Vec::new();
 
     for pane in &panes {
-        let Pane { window_index, is_claude_pane, pane_pid, .. } = *pane;
+        let Pane {
+            window_index,
+            is_claude_pane,
+            pane_pid,
+            ..
+        } = *pane;
         let session = pane.session.as_str();
         let caps = captures.get(&pane.target).unwrap_or(&missing);
         let mut votes = None;
-        // a stamp racing this poll can read a second ahead of now
-        let hidden_for = if pane.visible { Some(std::time::Duration::ZERO) } else { pane.seen.map(|s| std::time::Duration::from_secs((now_epoch() - s).max(0) as u64)) };
 
-        if !is_claude_pane {
-            match fs::read(&pane.io.mark) {
-                Ok(raw) => {
-                    // session id, transcript, state, launch flags: the row as it stood when its claude went
-                    let rec: Vec<&str> = std::str::from_utf8(&raw).expect("marker is utf-8").split('\0').collect();
-                    let transcript = Path::new(rec[1]);
-                    let idle_for = fs::metadata(transcript).and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok());
-                    let state: ClaudeState = serde_json::from_value(serde_json::Value::String(rec[2].to_string())).expect("marker holds a ClaudeState");
-                    claude_windows.push(ClaudeWindow {
-                        session: session.to_string(),
-                        window_index,
-                        target_id: pane.target_id.clone(),
-                        state: if state == ClaudeState::Finished && idle_for.is_some_and(|d| d >= DONE_AFTER) { ClaudeState::Done } else { state },
-                        claude_running: false,
-                        visible: pane.visible,
-                        hidden_for,
-                        pane: pane.io.clone(),
-                        hibernated: true,
-                        live: None,
-                        scope: None,
-                        idle_for,
-                        active_todo: None,
-                        draft_content: None,
-                        summary: get_session_summary(transcript),
-                        model: latest_model(transcript),
-                        context: context_tokens(transcript),
-                        votes: None,
-                    });
-                    continue;
-                }
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {} // never hibernated, or woken since list-panes
-                Err(e) => panic!("read {:?}: {e}", pane.io.mark),
-            }
-        }
-
-        let metadata = if is_claude_pane { get_session_info_for_pane(pane_pid) } else { None };
+        let metadata = if is_claude_pane {
+            get_session_info_for_pane(pane_pid)
+        } else {
+            None
+        };
         let (state, active_todo, draft_content, summary, model, context) = if is_claude_pane {
             // Terminal parsing decides the blocking states (Question/Draft/Error)
             // and the working state, but active↔finished flip-flops between tool
             // calls when no spinner is captured. For that one reading we defer to
             // the transcript, which deterministically says whether a turn is still
             // in flight; active todos remain the fallback when it can't decide.
-            let activity = determine_claude_activity(caps, metadata.as_ref().and_then(|m| m.subagents_live));
+            let activity =
+                determine_claude_activity(caps, metadata.as_ref().and_then(|m| m.subagents_live));
 
             // A fresh pane has no transcript to deliberate over.
             if activity.state == ClaudeState::Empty {
@@ -1935,7 +2011,9 @@ fn get_claude_windows(vote: bool) -> Vec<ClaudeWindow> {
                             let state = if stale {
                                 ClaudeState::Done
                             } else {
-                                let tally = metadata.as_ref().and_then(|m| report::classify(&m.file, vote, false));
+                                let tally = metadata
+                                    .as_ref()
+                                    .and_then(|m| report::classify(&m.file, vote, false));
                                 votes = tally.filter(|t| t.of > 1).map(|t| (t.votes, t.of));
                                 tally.map_or(ClaudeState::Finished, |t| t.verdict.into())
                             };
@@ -1944,9 +2022,18 @@ fn get_claude_windows(vote: bool) -> Vec<ClaudeWindow> {
                     }
                     // A `---` hand-off outranks live background work: that work may itself be waiting on the user.
                     ClaudeState::Ongoing => {
-                        let tally = metadata.as_ref().and_then(|m| report::classify(&m.file, vote, true));
+                        let tally = metadata
+                            .as_ref()
+                            .and_then(|m| report::classify(&m.file, vote, true));
                         votes = tally.filter(|t| t.of > 1).map(|t| (t.votes, t.of));
-                        (tally.map_or(ClaudeState::Ongoing, |t| t.verdict.into()), None, None, summary, model, context)
+                        (
+                            tally.map_or(ClaudeState::Ongoing, |t| t.verdict.into()),
+                            None,
+                            None,
+                            summary,
+                            model,
+                            context,
+                        )
                     }
                     _ => (
                         activity.state,
@@ -1974,7 +2061,9 @@ fn get_claude_windows(vote: bool) -> Vec<ClaudeWindow> {
                 .collect::<Vec<_>>()
                 .join("\n");
 
-            match dead_claude_resume_id(&tail).map(|id| (id, determine_claude_activity(caps, None).state)) {
+            match dead_claude_resume_id(&tail)
+                .map(|id| (id, determine_claude_activity(caps, None).state))
+            {
                 Some((id, state)) if state != ClaudeState::Empty => {
                     let file = get_process_cwd(pane_pid).and_then(|cwd| {
                         let home = std::env::var("HOME").ok()?;
@@ -2001,10 +2090,11 @@ fn get_claude_windows(vote: bool) -> Vec<ClaudeWindow> {
             state,
             claude_running: is_claude_pane,
             visible: pane.visible,
-            hidden_for,
-            pane: pane.io.clone(),
-            hibernated: false,
-            scope: if is_claude_pane { own_scope(pane_pid) } else { None },
+            scope: if is_claude_pane {
+                own_scope(pane_pid)
+            } else {
+                None
+            },
             idle_for: metadata.as_ref().and_then(|m| m.idle_for),
             active_todo,
             draft_content,
@@ -2012,7 +2102,11 @@ fn get_claude_windows(vote: bool) -> Vec<ClaudeWindow> {
             model,
             context,
             votes,
-            live: metadata.map(|m| LiveClaude { pid: m.pid, registry: m.registry, transcript: m.file }),
+            live: metadata.map(|m| LiveClaude {
+                pid: m.pid,
+                registry: m.registry,
+                transcript: m.file,
+            }),
         });
     }
 
@@ -2106,7 +2200,9 @@ fn classify_activity(
         .map(|l| {
             if let Some(header) = panel_header.captures(l) {
                 panel = Some(header[1].chars().count());
-            } else if l.starts_with('─') && panel.is_some_and(|col| l.chars().nth(col - 1) == Some('─')) {
+            } else if l.starts_with('─')
+                && panel.is_some_and(|col| l.chars().nth(col - 1) == Some('─'))
+            {
                 panel = None;
             }
             match panel {
@@ -2132,7 +2228,11 @@ fn classify_activity(
     // cycle)". A working pane under it is Planning rather than Active; every
     // other state is unaffected.
     let plan_mode = last_portion.contains("plan mode on");
-    let working = if plan_mode { ClaudeState::Planning } else { ClaudeState::Active };
+    let working = if plan_mode {
+        ClaudeState::Planning
+    } else {
+        ClaudeState::Active
+    };
 
     // Match spinner pattern: a status phrase ending in the ellipsis glyph "…".
     // Single-word labels render as "Running…", "Cogitating…" — but Claude Code
@@ -2168,7 +2268,11 @@ fn classify_activity(
     // still catches the missed Active.
     let spinner_pattern = Regex::new(r"(?m)^\s*[·✢✳✶✻✽∗*]\s+[^…\n]*[\p{L}\p{N}]… \(").unwrap();
     if spinner_pattern.is_match(&last_portion) {
-        return ActivityResult { state: working, draft_content: None, plan_mode };
+        return ActivityResult {
+            state: working,
+            draft_content: None,
+            plan_mode,
+        };
     }
 
     // Blocked on a background agent: the TUI parks on
@@ -2176,7 +2280,8 @@ fn classify_activity(
     // carries neither the "…" nor the "(elapsed)" the pattern above needs, so it
     // fell through to the prompt gate and read as Finished. Same glyph anchoring
     // as the spinner, for the same reason: sessions quote this line in prose.
-    let bg_agent_pattern = Regex::new(r"(?m)^\s*[·✢✳✶✻✽∗*]\s+Waiting for \d+ background agents? to finish").unwrap();
+    let bg_agent_pattern =
+        Regex::new(r"(?m)^\s*[·✢✳✶✻✽∗*]\s+Waiting for \d+ background agents? to finish").unwrap();
 
     // Hitting the session/usage limit renders as a result row
     // "⎿  You've hit your <window> limit · resets ..." (session, weekly, or no
@@ -2200,9 +2305,27 @@ fn classify_activity(
     let limit = limit_pattern.find(&last_portion).map(|m| m.start());
     let wait = bg_agent_pattern.find(&last_portion).map(|m| m.start());
     match (limit, wait) {
-        (Some(l), Some(w)) if w < l => return ActivityResult { state: working, draft_content: None, plan_mode },
-        (Some(_), _) => return ActivityResult { state: ClaudeState::Limit, draft_content: None, plan_mode },
-        (None, Some(_)) => return ActivityResult { state: working, draft_content: None, plan_mode },
+        (Some(l), Some(w)) if w < l => {
+            return ActivityResult {
+                state: working,
+                draft_content: None,
+                plan_mode,
+            };
+        }
+        (Some(_), _) => {
+            return ActivityResult {
+                state: ClaudeState::Limit,
+                draft_content: None,
+                plan_mode,
+            };
+        }
+        (None, Some(_)) => {
+            return ActivityResult {
+                state: working,
+                draft_content: None,
+                plan_mode,
+            };
+        }
         (None, None) => {}
     }
 
@@ -2238,9 +2361,16 @@ fn classify_activity(
     let ghost = Regex::new(r"[❯>][ \u{00A0}](?:\x1b\[[0-9;]*m)*(?:\x1b\[7m[^\x1b]\x1b\[[0-9;]*m(?:\x1b\[[0-9;]*m)*)?\x1b\[(?:\d+;)*2(?:;\d+)*m").unwrap();
     let sgr = Regex::new(r"\x1b\[[0-9;]*m").unwrap();
     let ghost_in_box = escaped
-        .and_then(|e| e.lines().rev().find(|l| is_prompt_line(&sgr.replace_all(l, ""))))
+        .and_then(|e| {
+            e.lines()
+                .rev()
+                .find(|l| is_prompt_line(&sgr.replace_all(l, "")))
+        })
         .is_some_and(|l| ghost.is_match(l));
-    let typed_input = input_box_live.then(|| input_box_text(content)).flatten().filter(|_| !ghost_in_box);
+    let typed_input = input_box_live
+        .then(|| input_box_text(content))
+        .flatten()
+        .filter(|_| !ghost_in_box);
 
     let question_selector_pattern = Regex::new(r"(?m)^\s*❯\s*\d+\.\s+.+$").unwrap();
     let is_selector = question_selector_pattern.is_match(&last_portion);
@@ -2249,10 +2379,18 @@ fn classify_activity(
         .any(|l| l.trim_start().starts_with("Enter to select") && l.contains("↑/↓ to navigate"));
     if (is_selector || is_askquestion) && !input_box_live {
         // The prompt block: bottom lines up to Claude's last narration bullet.
-        let prompt = content.lines().rev().take(30).take_while(|l| !l.starts_with('●')).collect::<Vec<_>>().join("\n");
+        let prompt = content
+            .lines()
+            .rev()
+            .take(30)
+            .take_while(|l| !l.starts_with('●'))
+            .collect::<Vec<_>>()
+            .join("\n");
         let state = if prompt.contains("ready to execute") {
             ClaudeState::Accept
-        } else if prompt.to_lowercase().contains("merge") && Regex::new(r"#\d+").unwrap().is_match(&prompt) {
+        } else if prompt.to_lowercase().contains("merge")
+            && Regex::new(r"#\d+").unwrap().is_match(&prompt)
+        {
             ClaudeState::Merge
         } else {
             ClaudeState::Question
@@ -2268,7 +2406,8 @@ fn classify_activity(
     // When user opens external editor (nvim, vim, etc), Claude creates a temp file
     // like /tmp/claude-prompt-*.md - if we see this in the pane, it's a draft
     // Match only at start of line (nvim title bar) to avoid false positives from text mentioning the file
-    let claude_prompt_pattern = Regex::new(r"(?m)^[/ ]*t.*/claude-prompt-([a-f0-9-]+)\.md").unwrap();
+    let claude_prompt_pattern =
+        Regex::new(r"(?m)^[/ ]*t.*/claude-prompt-([a-f0-9-]+)\.md").unwrap();
     if let Some(caps) = claude_prompt_pattern.captures(&content) {
         let uuid = &caps[1];
         let full_path = format!("/tmp/claude-prompt-{}.md", uuid);
@@ -2302,8 +2441,7 @@ fn classify_activity(
         if let Some(content_esc) = escaped {
             // Find the current prompt line - it has "[0m>" pattern (reset then prompt)
             // The prompt may be followed by regular space or NBSP
-            if let Some(prompt_line) = content_esc.lines().find(|l| l.contains("\x1b[0m>"))
-            {
+            if let Some(prompt_line) = content_esc.lines().find(|l| l.contains("\x1b[0m>")) {
                 if let Some(pos) = prompt_line.find("\x1b[0m>") {
                     let after_gt = &prompt_line[pos + 5..]; // 5 = len of "\x1b[0m>"
                     // Check if this is a suggestion vs real user input
@@ -2332,7 +2470,11 @@ fn classify_activity(
                         };
                         return ActivityResult {
                             state: ClaudeState::Draft,
-                            draft_content: if draft_display.is_empty() { None } else { Some(draft_display) },
+                            draft_content: if draft_display.is_empty() {
+                                None
+                            } else {
+                                Some(draft_display)
+                            },
                             plan_mode,
                         };
                     }
@@ -2352,7 +2494,11 @@ fn classify_activity(
     // start composing the "what to do instead" reply, the pane is Input, not a
     // bare interruption — same suppression the question branch uses.
     if shows_interruption(&last_portion) && typed_input.is_none() {
-        return ActivityResult { state: ClaudeState::Interrupted, draft_content: None, plan_mode };
+        return ActivityResult {
+            state: ClaudeState::Interrupted,
+            draft_content: None,
+            plan_mode,
+        };
     }
 
     // API errors render as Claude Code's own chrome, under either of two glyphs:
@@ -2373,11 +2519,16 @@ fn classify_activity(
     //      whitespace between them. Quoted narration nests a second glyph
     //      ("⎿  ⎿  API Error:") or wraps it in prose, so "API Error:" is not the
     //      row's own first token and the anchored match rejects it.
-    let api_error_pattern = Regex::new(r"(?m)^\s*[⎿●]\s+(API Error:|There's an issue with the selected model)").unwrap();
+    let api_error_pattern =
+        Regex::new(r"(?m)^\s*[⎿●]\s+(API Error:|There's an issue with the selected model)")
+            .unwrap();
     if api_error_pattern.is_match(&last_portion) {
-        return ActivityResult { state: ClaudeState::Error, draft_content: None, plan_mode };
+        return ActivityResult {
+            state: ClaudeState::Error,
+            draft_content: None,
+            plan_mode,
+        };
     }
-
 
     // User has typed into the input box but not sent yet. We don't distinguish
     // empty/finished/input precisely (see README) — a non-empty input line under
@@ -2385,7 +2536,11 @@ fn classify_activity(
     // a genuinely working or errored session still wins — but BEFORE the fresh
     // welcome check: typing on the welcome screen is input, not an empty pane.
     if typed_input.is_some() {
-        return ActivityResult { state: ClaudeState::Input, draft_content: None, plan_mode };
+        return ActivityResult {
+            state: ClaudeState::Input,
+            draft_content: None,
+            plan_mode,
+        };
     }
 
     // Check for fresh session (welcome screen) - after the draft/typed branches.
@@ -2399,15 +2554,24 @@ fn classify_activity(
     let band_row = Regex::new(BAND_ROW).unwrap();
     let lines: Vec<&str> = content.lines().collect();
     let input_box = lines.iter().rposition(|l| is_prompt_line(l));
-    let sent_prompt = lines.iter().enumerate().any(|(i, l)| Some(i) != input_box && l.starts_with("❯ ") && !l[4..].trim().is_empty()); // a turn cut before its first reply leaves no "●"
+    let sent_prompt = lines
+        .iter()
+        .enumerate()
+        .any(|(i, l)| Some(i) != input_box && l.starts_with("❯ ") && !l[4..].trim().is_empty()); // a turn cut before its first reply leaves no "●"
     if !sent_prompt
-        && !content.lines().any(|l| l.contains('●') && !band_row.is_match(l))
+        && !content
+            .lines()
+            .any(|l| l.contains('●') && !band_row.is_match(l))
         && (content.contains("▐▛███") // logo's right half differs across versions
 
             || content.contains("No recent activity")
             || content.contains("Tips for getting started"))
     {
-        return ActivityResult { state: ClaudeState::Empty, draft_content: None, plan_mode };
+        return ActivityResult {
+            state: ClaudeState::Empty,
+            draft_content: None,
+            plan_mode,
+        };
     }
 
     // A dead claude: on exit the TUI prints "Resume this session with:" and the
@@ -2423,21 +2587,52 @@ fn classify_activity(
             .skip(1)
             .take(3)
             .any(|l| l.trim_start().starts_with('─'));
-        let state = if ui_above_hint { ClaudeState::Finished } else { ClaudeState::Empty };
-        return ActivityResult { state, draft_content: None, plan_mode };
+        let state = if ui_above_hint {
+            ClaudeState::Finished
+        } else {
+            ClaudeState::Empty
+        };
+        return ActivityResult {
+            state,
+            draft_content: None,
+            plan_mode,
+        };
     }
 
     // The footer under the input box counts live background shells ("· 1 shell ·");
     // the recap line above the box keeps its count after the shell is gone.
-    let below_input_box: String = content.lines().rev().take_while(|l| !is_prompt_line(l)).collect::<Vec<_>>().join("\n");
-    if Regex::new(r"\b\d+ shells?\b").unwrap().is_match(&below_input_box) {
-        return ActivityResult { state: ClaudeState::Ongoing, draft_content: None, plan_mode };
+    let below_input_box: String = content
+        .lines()
+        .rev()
+        .take_while(|l| !is_prompt_line(l))
+        .collect::<Vec<_>>()
+        .join("\n");
+    if Regex::new(r"\b\d+ shells?\b")
+        .unwrap()
+        .is_match(&below_input_box)
+    {
+        return ActivityResult {
+            state: ClaudeState::Ongoing,
+            draft_content: None,
+            plan_mode,
+        };
     }
     // Background agents get a row each under the box's bottom rule: "◯ <type>  <desc>  <elapsed> · ↓ <n> tokens".
     // A completed agent's row reads the same in plain text until evicted; the subagents' metas say whether any still runs (None: unknown, trust the row).
-    let agent_row = Regex::new(r"^(❯ |  )[◯●] \S+ {2,}.*\d+[smh](\s·\s[↑↓] \S+ tokens)?\s*$").unwrap();
-    if content.lines().rev().take_while(|l| !l.trim_start().starts_with('─')).any(|l| agent_row.is_match(l)) && subagents_live != Some(false) {
-        return ActivityResult { state: ClaudeState::Ongoing, draft_content: None, plan_mode };
+    let agent_row =
+        Regex::new(r"^(❯ |  )[◯●] \S+ {2,}.*\d+[smh](\s·\s[↑↓] \S+ tokens)?\s*$").unwrap();
+    if content
+        .lines()
+        .rev()
+        .take_while(|l| !l.trim_start().starts_with('─'))
+        .any(|l| agent_row.is_match(l))
+        && subagents_live != Some(false)
+    {
+        return ActivityResult {
+            state: ClaudeState::Ongoing,
+            draft_content: None,
+            plan_mode,
+        };
     }
 
     // A failed tool result the turn never answered: the chrome row
@@ -2457,7 +2652,11 @@ fn classify_activity(
         .find(|l| tool_error_row.is_match(l) || assistant_row.is_match(l))
         .is_some_and(|l| tool_error_row.is_match(l))
     {
-        return ActivityResult { state: ClaudeState::Interrupted, draft_content: None, plan_mode };
+        return ActivityResult {
+            state: ClaudeState::Interrupted,
+            draft_content: None,
+            plan_mode,
+        };
     }
 
     // Check if there's an input prompt line - indicates Claude is waiting for
@@ -2465,7 +2664,11 @@ fn classify_activity(
     // builds used "> ". Either one means Finished.
     let has_prompt = content.lines().any(is_prompt_line);
     if has_prompt {
-        return ActivityResult { state: ClaudeState::Finished, draft_content: None, plan_mode };
+        return ActivityResult {
+            state: ClaudeState::Finished,
+            draft_content: None,
+            plan_mode,
+        };
     }
 
     // Error state is reserved for Claude actually being WEDGED — chiefly running
@@ -2481,10 +2684,18 @@ fn classify_activity(
             .unwrap();
 
     if error_pattern.is_match(&last_portion) {
-        return ActivityResult { state: ClaudeState::Error, draft_content: None, plan_mode };
+        return ActivityResult {
+            state: ClaudeState::Error,
+            draft_content: None,
+            plan_mode,
+        };
     }
 
-    ActivityResult { state: ClaudeState::Finished, draft_content: None, plan_mode }
+    ActivityResult {
+        state: ClaudeState::Finished,
+        draft_content: None,
+        plan_mode,
+    }
 }
 
 // ----- usage limits -----
@@ -2508,10 +2719,15 @@ struct StatuslineWindow {
 fn read_statusline_limits(account: &str) -> Option<StatuslineLimits> {
     let state = std::env::var("XDG_STATE_HOME")
         .map(PathBuf::from)
-        .unwrap_or_else(|_| PathBuf::from(std::env::var("HOME").expect("HOME is set")).join(".local/state")); // XDG spec default, same as limits.sh
+        .unwrap_or_else(|_| {
+            PathBuf::from(std::env::var("HOME").expect("HOME is set")).join(".local/state")
+        }); // XDG spec default, same as limits.sh
     // Absent until some session on the account renders its statusline.
     let raw = fs::read_to_string(state.join(format!("claude/rate_limits/{account}.json"))).ok()?;
-    Some(serde_json::from_str(&raw).unwrap_or_else(|e| panic!("rate_limits.json written by limits.sh must parse: {e}")))
+    Some(
+        serde_json::from_str(&raw)
+            .unwrap_or_else(|e| panic!("rate_limits.json written by limits.sh must parse: {e}")),
+    )
 }
 
 #[derive(Default, Clone, Copy, Serialize, Deserialize)]
@@ -2553,8 +2769,12 @@ fn cache_path() -> Option<PathBuf> {
 }
 
 fn load_cache() -> CacheState {
-    let Some(p) = cache_path() else { return CacheState::default() };
-    let Ok(s) = fs::read_to_string(&p) else { return CacheState::default() };
+    let Some(p) = cache_path() else {
+        return CacheState::default();
+    };
+    let Ok(s) = fs::read_to_string(&p) else {
+        return CacheState::default();
+    };
     serde_json::from_str(&s).unwrap_or_default()
 }
 
@@ -2596,7 +2816,9 @@ struct LimitModel {
 }
 
 fn rfc3339_epoch(s: &str) -> Option<i64> {
-    chrono::DateTime::parse_from_rfc3339(s).ok().map(|d| d.timestamp())
+    chrono::DateTime::parse_from_rfc3339(s)
+        .ok()
+        .map(|d| d.timestamp())
 }
 
 /// None on any failure, so the caller keeps the cached figure.
@@ -2608,12 +2830,22 @@ fn fetch_fable_usage(account: &Path) -> Option<FableUsage> {
         .args([
             // -f so an HTTP 429 (the endpoint sticky-throttles a token that
             // polls it too often) is a failure, not a body we try to parse.
-            "-sf", "-m", "5",
-            "-H", &format!("Authorization: Bearer {}", creds.claude_ai_oauth.access_token),
-            "-H", "anthropic-beta: oauth-2025-04-20",
-            "-H", "anthropic-version: 2023-06-01",
-            "-H", "User-Agent: claude-cli/1.0.119 (external, cli)",
-            "-H", "x-app: cli",
+            "-sf",
+            "-m",
+            "5",
+            "-H",
+            &format!(
+                "Authorization: Bearer {}",
+                creds.claude_ai_oauth.access_token
+            ),
+            "-H",
+            "anthropic-beta: oauth-2025-04-20",
+            "-H",
+            "anthropic-version: 2023-06-01",
+            "-H",
+            "User-Agent: claude-cli/1.0.119 (external, cli)",
+            "-H",
+            "x-app: cli",
             "https://api.anthropic.com/api/oauth/usage",
         ])
         .output()
@@ -2635,7 +2867,10 @@ fn fetch_fable_usage(account: &Path) -> Option<FableUsage> {
     let fable = fable?;
     Some(FableUsage {
         used_pct: fable.percent,
-        resets_at: fable.resets_at.as_deref().map(|r| rfc3339_epoch(r).expect("server sends RFC3339")),
+        resets_at: fable
+            .resets_at
+            .as_deref()
+            .map(|r| rfc3339_epoch(r).expect("server sends RFC3339")),
         fetched_at: now_epoch(),
     })
 }
@@ -2674,13 +2909,21 @@ struct LimitView {
 
 impl LimitView {
     fn statusline(name: &'static str, w: Option<&StatuslineWindow>) -> Self {
-        LimitView { name, used_pct: w.map(|w| w.used_percentage), resets_at: w.map(|w| w.resets_at) }
+        LimitView {
+            name,
+            used_pct: w.map(|w| w.used_percentage),
+            resets_at: w.map(|w| w.resets_at),
+        }
     }
 
     /// Too old to show: the endpoint has been refusing us, and a days-old percentage reads as current.
     fn fable(f: Option<FableUsage>) -> Self {
         let f = f.filter(|f| now_epoch() - f.fetched_at < FABLE_STALE_AFTER_SECS);
-        LimitView { name: "fable", used_pct: f.map(|f| f.used_pct), resets_at: f.and_then(|f| f.resets_at) }
+        LimitView {
+            name: "fable",
+            used_pct: f.map(|f| f.used_pct),
+            resets_at: f.and_then(|f| f.resets_at),
+        }
     }
 
     fn left_pct(&self) -> Option<f64> {
@@ -2714,25 +2957,48 @@ impl LimitView {
     }
 }
 
-fn format_usage_header(account: &str, live: Option<&StatuslineLimits>, fable: Option<FableUsage>, compact: bool) -> String {
+fn format_usage_header(
+    account: &str,
+    live: Option<&StatuslineLimits>,
+    fable: Option<FableUsage>,
+    compact: bool,
+) -> String {
     let total = LimitView::statusline("total", live.and_then(|l| l.five_hour.as_ref()));
     let weekly = LimitView::statusline("weekly", live.and_then(|l| l.seven_day.as_ref()));
     let fable = LimitView::fable(fable);
     let limits = if compact {
         // Two cells: the second is whichever weekly binds first; unknown sorts last.
-        let tighter = if weekly.left_pct().unwrap_or(f64::MAX) <= fable.left_pct().unwrap_or(f64::MAX) { weekly } else { fable };
+        let tighter =
+            if weekly.left_pct().unwrap_or(f64::MAX) <= fable.left_pct().unwrap_or(f64::MAX) {
+                weekly
+            } else {
+                fable
+            };
         vec![total, tighter]
     } else {
         vec![total, weekly, fable]
     };
-    let limits = limits.iter().map(|l| if compact { l.compact() } else { l.full() }).collect::<Vec<_>>().join(" | ");
-    if compact { limits } else { format!("account {account} | {limits}") }
+    let limits = limits
+        .iter()
+        .map(|l| if compact { l.compact() } else { l.full() })
+        .collect::<Vec<_>>()
+        .join(" | ");
+    if compact {
+        limits
+    } else {
+        format!("account {account} | {limits}")
+    }
 }
 
 fn current_state_map(windows: &[ClaudeWindow]) -> HashMap<String, String> {
     windows
         .iter()
-        .map(|w| (format!("{}:{}", w.session, w.window_index), w.state.as_str().to_string()))
+        .map(|w| {
+            (
+                format!("{}:{}", w.session, w.window_index),
+                w.state.as_str().to_string(),
+            )
+        })
         .collect()
 }
 
@@ -2759,14 +3025,20 @@ fn should_recompute(prev: &CacheState, windows: &[ClaudeWindow], account: &str) 
     if prev.window_states.is_empty() {
         return true;
     }
-    let Some(fable) = prev.fable.get(account) else { return true };
+    let Some(fable) = prev.fable.get(account) else {
+        return true;
+    };
     if fable.resets_at.is_some_and(|reset| now_epoch() >= reset) {
         return true;
     }
     for w in windows {
         let key = format!("{}:{}", w.session, w.window_index);
         let new_state = w.state.as_str();
-        let old_state = prev.window_states.get(&key).map(|s| s.as_str()).unwrap_or("");
+        let old_state = prev
+            .window_states
+            .get(&key)
+            .map(|s| s.as_str())
+            .unwrap_or("");
         if old_state != new_state
             && matches!(
                 w.state,
@@ -2792,7 +3064,10 @@ fn main() {
     if args.cached {
         let mut sessions = Sessions::new(View::from(&args), args.markup);
         sessions.entries = load_cache().entries;
-        assert!(!sessions.entries.is_empty(), "no cached rows: claude_sessions hasn't polled since the cache gained them");
+        assert!(
+            !sessions.entries.is_empty(),
+            "no cached rows: claude_sessions hasn't polled since the cache gained them"
+        );
         if !args.targets {
             println!("{sessions}");
             return;
@@ -2800,7 +3075,11 @@ fn main() {
         colored::control::set_override(true); // piped into fzf --ansi
         let rendered = sessions.to_string();
         let lines: Vec<&str> = rendered.lines().collect();
-        assert_eq!(lines.len(), sessions.entries.len(), "a row's trailing text spans lines");
+        assert_eq!(
+            lines.len(),
+            sessions.entries.len(),
+            "a row's trailing text spans lines"
+        );
         for (e, line) in sessions.entries.iter().zip(lines) {
             println!("{}\t{line}", e.target_id);
         }
@@ -2877,18 +3156,32 @@ fn main() {
     }
     sessions.sort();
 
-    let account_dir = ask_llm::providers::claude::accounts::Accounts::home().current().expect("every claude runs on an account, which `cl rotate-acc` sets");
-    let account = account_dir.file_name().expect("an account is a dir").to_str().expect("account names are utf-8").to_string();
+    let account_dir = ask_llm::providers::claude::accounts::Accounts::home()
+        .current()
+        .expect("every claude runs on an account, which `cl rotate-acc` sets");
+    let account = account_dir
+        .file_name()
+        .expect("an account is a dir")
+        .to_str()
+        .expect("account names are utf-8")
+        .to_string();
     let mut cache = load_cache();
     let did_attempt = should_recompute(&cache, &windows, &account);
     if did_attempt {
         if let Some(fresh) = fetch_fable_usage(&account_dir) {
             cache.fable.insert(account.clone(), fresh);
         }
-        cache.last_fetch_attempt_at.insert(account.clone(), now_epoch());
+        cache
+            .last_fetch_attempt_at
+            .insert(account.clone(), now_epoch());
     }
     let live = read_statusline_limits(&account);
-    let header = format_usage_header(&account, live.as_ref(), cache.fable.get(&account).copied(), args.compact);
+    let header = format_usage_header(
+        &account,
+        live.as_ref(),
+        cache.fable.get(&account).copied(),
+        args.compact,
+    );
     cache.window_states = current_state_map(&windows);
     cache.entries = sessions.entries;
     save_cache(&cache);
@@ -2946,32 +3239,6 @@ mod tests {
     use std::fs;
     use std::path::{Path, PathBuf};
 
-    #[test]
-    fn a_resume_keeps_launch_flags_but_not_the_opening_prompt_or_what_the_transcript_restores() {
-        let argv = [
-            "/etc/profiles/per-user/v/bin/claude",
-            "--dangerously-skip-permissions",
-            "--append-system-prompt",
-            "be terse",
-            "--permission-mode",
-            "plan",
-            "Plan file: x.md. Select it and submit for approval",
-            "--model",
-            "opus",
-            "--session-id",
-            "d9010131-af87-4374-b100-1e90fd0ebf54",
-            "--settings",
-            "{}",
-        ];
-        let cmdline: Vec<u8> = argv.iter().flat_map(|a| a.bytes().chain([0])).collect();
-        assert_eq!(
-            resume_flags(&cmdline).unwrap(),
-            ["--allow-dangerously-skip-permissions", "--append-system-prompt", "be terse", "--settings", "{}"]
-        );
-        assert_eq!(resume_flags(b"claude\0--resume\0"), Some(vec![]));
-        assert_eq!(resume_flags(b"claude\0--worktree\0w\0"), None);
-    }
-
     /// Cases captured under an older claude code are skipped: its UI is no longer what panes show.
     const OLDEST_CLAUDE_VERSION: [u32; 3] = [2, 1, 154];
 
@@ -2983,7 +3250,9 @@ mod tests {
 
     /// Every `tests/<kind>/<claude version>/*.<ext>` case at or above `OLDEST_CLAUDE_VERSION`.
     pub(crate) fn versioned_cases(kind: &str, ext: &str) -> Vec<PathBuf> {
-        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests").join(kind);
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests")
+            .join(kind);
         let mut cases = Vec::new();
         for entry in fs::read_dir(&root).unwrap_or_else(|e| panic!("read {root:?}: {e}")) {
             let path = entry.unwrap().path();
@@ -2995,8 +3264,9 @@ mod tests {
                 continue;
             }
             let name = path.file_name().unwrap().to_string_lossy();
-            let version = parse_version(&name)
-                .unwrap_or_else(|| panic!("{path:?}: directory name must be a claude code version like 2.1.154"));
+            let version = parse_version(&name).unwrap_or_else(|| {
+                panic!("{path:?}: directory name must be a claude code version like 2.1.154")
+            });
             if version < OLDEST_CLAUDE_VERSION {
                 eprintln!("skipping {path:?}: older than cutoff {OLDEST_CLAUDE_VERSION:?}");
                 continue;
@@ -3010,7 +3280,10 @@ mod tests {
         }
         // Deterministic order so the snapshot review list is stable run-to-run.
         cases.sort_by(|a, b| a.file_name().cmp(&b.file_name()));
-        assert!(!cases.is_empty(), "no *.{ext} cases in {root:?} at or above {OLDEST_CLAUDE_VERSION:?}");
+        assert!(
+            !cases.is_empty(),
+            "no *.{ext} cases in {root:?} at or above {OLDEST_CLAUDE_VERSION:?}"
+        );
         cases
     }
 
@@ -3050,7 +3323,10 @@ mod tests {
     /// A limit hit appends a "<synthetic>" assistant turn billed at zero tokens.
     #[test]
     fn context_survives_a_limit_hit() {
-        let path = std::env::temp_dir().join(format!("claude_sessions_limit_ctx_{}.jsonl", std::process::id()));
+        let path = std::env::temp_dir().join(format!(
+            "claude_sessions_limit_ctx_{}.jsonl",
+            std::process::id()
+        ));
         let usage = |n: u64| serde_json::json!({"input_tokens": n, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0, "output_tokens": 0});
         let records = [
             serde_json::json!({"type": "assistant", "message": {"model": "claude-opus-5-5", "usage": usage(900_000)}}),
@@ -3065,16 +3341,27 @@ mod tests {
     /// A screenshot tool_result runs to hundreds of KB; the record before it must still be reached.
     #[test]
     fn a_record_larger_than_the_tail_window_is_still_read() {
-        let path = std::env::temp_dir().join(format!("claude_sessions_huge_tail_{}.jsonl", std::process::id()));
+        let path = std::env::temp_dir().join(format!(
+            "claude_sessions_huge_tail_{}.jsonl",
+            std::process::id()
+        ));
         let records = [
             serde_json::json!({"type": "assistant", "timestamp": "2026-11-12T11:48:42Z", "message": {"model": "claude-opus-5-5", "role": "assistant", "stop_reason": "tool_use", "usage": {"input_tokens": 1000}}}),
             serde_json::json!({"type": "user", "timestamp": "2026-11-12T11:48:43Z", "message": {"role": "user", "content": [{"type": "tool_result", "content": "x".repeat(1024 * 1024)}]}}),
         ];
         fs::write(&path, records.map(|r| r.to_string()).join("\n")).unwrap();
-        let restored_at = std::time::UNIX_EPOCH + std::time::Duration::from_secs(rfc3339_epoch("2026-11-12T12:05:48Z").unwrap() as u64);
-        let read = (transcript_tail(&path, Some(restored_at)), latest_model(&path), context_tokens(&path));
+        let restored_at = std::time::UNIX_EPOCH
+            + std::time::Duration::from_secs(rfc3339_epoch("2026-11-12T12:05:48Z").unwrap() as u64);
+        let read = (
+            transcript_tail(&path, Some(restored_at)),
+            latest_model(&path),
+            context_tokens(&path),
+        );
         fs::remove_file(&path).unwrap();
-        assert_eq!(read, (Some(Tail::Died), Some("opus-5-5".to_string()), Some(1000)));
+        assert_eq!(
+            read,
+            (Some(Tail::Died), Some("opus-5-5".to_string()), Some(1000))
+        );
     }
 
     /// Walk every `*.txt` fixture, classify it, and assert two things:

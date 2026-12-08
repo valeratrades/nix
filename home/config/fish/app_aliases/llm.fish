@@ -11,37 +11,10 @@ function claude
     if [ "$TERM_PROGRAM" = ghostty ]; or begin; set -q TMUX; and [ (tmux display -p '#{client_termname}') = xterm-ghostty ]; end
         echo "claude: ghostty eats alt+g / alt+shift+g (its scroll_to_top/bottom), so claude's scroll top/bottom won't fire" >&2
     end
-    # claude_sessions SIGTERMs a claude settled out of sight after writing this marker; the loop resumes it when shown (its README, "Freezing and hibernation")
-    set -l mark
-    set -q TMUX_PANE; and set mark $XDG_RUNTIME_DIR/claude-hibernate/(string split -f2 , -- $TMUX)$TMUX_PANE
-    set -l args $argv
-    while true
-        rm -f $mark $mark.woken
-        set -fx CLAUDE_SECURESTORAGE_CONFIG_DIR (ask_llm dev claude-account current)
-        or return 1
-        # background.slice (CPUWeight=30): agents' builds otherwise share the tmux cgroup with interactive shells and starve them
-        systemd-run --user --scope --quiet --slice=background.slice env -u ANTHROPIC_API_KEY CLAUDE_HIBERNATE_MARK=$mark claude $args
-        set -l st $status
-        set -l rec # session id, transcript, state, launch flags
-        for f in $mark $mark.woken # a wake may already have renamed it
-            set rec (cat $f 2>/dev/null | string split0)
-            set -q rec[1]; and break
-        end
-        set -q rec[1]; or return $st
-        # session-only switches (/model, /effort, shift+tab) live in the transcript, not the launch flags
-        set -l mode (grep '^{"type":"permission-mode"' $rec[2] | tail -1 | jq -r .permissionMode)
-        set -l req (grep '^{"type":"api-request",' $rec[2] | jq -c 'select(.querySource == "repl_main_thread") | .params' | tail -1 | jq -r '.model, (.output_config.effort // empty)')
-        if not set -q mode[1] req[1]
-            echo "claude: $rec[2] records no permission mode or main-thread request to resume $rec[1] with" >&2
-            return 1
-        end
-        set args $rec[4..] --resume $rec[1] --permission-mode $mode --model $req[1]
-        set -q req[2]; and set -a args --effort $req[2]
-        set_color brblack; echo "hibernated; resumes when this window is shown"; set_color normal
-        stty raw -echo # what's typed meanwhile stays queued byte for byte; claude_sessions retypes it once claude is back
-        tmux wait-for claude-wake-(path basename $mark)
-        stty sane # as at any launch; claude restores what it found when it exits
-    end
+    set -fx CLAUDE_SECURESTORAGE_CONFIG_DIR (ask_llm dev claude-account current)
+    or return 1
+    # background.slice (CPUWeight=30): agents' builds otherwise share the tmux cgroup with interactive shells and starve them
+    systemd-run --user --scope --quiet --slice=background.slice env -u ANTHROPIC_API_KEY claude $argv
 end
 
 function cl

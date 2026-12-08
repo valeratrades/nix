@@ -10,5 +10,5 @@ Problem: claude-code 2.1.326 TUIs (bun) burned 1-2.5 cores each on GC even idle 
 - Unifying GC across sessions: impossible, heaps are per-process.
 
 ## Status
-- Hibernation live (4fc8a459): verified in production 23:40, four settled out-of-sight sessions exited (0 RAM); window switch brought one back in 6.5 s, same session. Claudes launched before 4fc8a459 lack CLAUDE_HIBERNATE_MARK and only freeze until relaunched.
+- Exit-hibernation (4fc8a459) closed the GUI; replaced by dormancy (tmp/claude_dormant_plan.md): settled out-of-sight claudes keep their screen and state at ~5-10 MB each, the rest in disk swap. Only claudes started on the patched build can go dormant.
 - After the fixes, claudes total ~4 GB; the remaining pressure is rust-analyzer (6 instances, ~15 GB via lspmux) and horizon rustc (~9 GB per crate build).
