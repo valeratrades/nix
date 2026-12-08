@@ -598,14 +598,16 @@ fn build(tab: Option<&str>) -> Result<()> {
 
 	let Some((srcs, placeholders, viewer)) = srcs else { return Ok(()) };
 	let typs: Vec<&PathBuf> = srcs.files.iter().filter(|s| is_typ(s)).collect();
-	let slots = typs
+	let home = PathBuf::from(std::env::var_os("HOME").ok_or_else(|| miette!("HOME is unset"))?);
+	let slots: Vec<String> = typs
 		.iter()
 		.zip(&placeholders)
-		.map(|(s, p)| -> Result<String> {
-			let dir = s.parent().expect("joined onto cwd").canonicalize().map_err(|e| miette!("cannot resolve {}: {e}", s.display()))?;
-			Ok(format!("{}={p}", dir.join(s.with_extension("pdf").file_name().expect("exists, checked in read_config")).display()))
+		.map(|(s, p)| {
+			let pdf = s.with_extension("pdf");
+			let key = pdf.strip_prefix(&home).unwrap_or_else(|_| pdf.strip_prefix("/").expect("joined onto cwd")); // typst.vim's tmp output mirrors the path below $HOME, else the whole path
+			format!("{}={p}", key.display())
 		})
-		.collect::<Result<Vec<_>>>()?;
+		.collect();
 	let exe = std::env::current_exe().map_err(|e| miette!("cannot find own path: {e}"))?;
 	Command::new(exe)
 		.args(["--_place".to_owned(), term.to_string(), ws_name.clone(), viewer.to_string()])
@@ -626,15 +628,16 @@ fn build(tab: Option<&str>) -> Result<()> {
 	Err(miette!("exec fish: {e}"))
 }
 
-/// Viewers are told apart by title: zathura titles a window with its file's path, and
-/// typst writes `<stem>.pdf` next to the source.
+/// Viewers are told apart by title: zathura titles a window with its file's path, which ends in the
+/// source's path below $HOME with `.pdf` for it, whether typst writes next to the source or (typst.vim's
+/// `g:typst_output_to_tmp`) under /tmp/typst_out.
 /// `selected` is the placeholder holding the slot whose tab should stay up; swaps reshuffle tab focus.
 fn place(term: i64, ws_name: &str, mut selected: i64, slots: &[String]) -> Result<()> {
 	let mut pending = slots
 		.iter()
 		.map(|s| {
 			let (pdf, p) = s.rsplit_once('=').ok_or_else(|| miette!("`{s}` is not a <pdf>=<con_id> slot"))?;
-			Ok((PathBuf::from(pdf), id_arg(p)?))
+			Ok((format!("/{pdf}"), id_arg(p)?))
 		})
 		.collect::<Result<Vec<_>>>()?;
 	let watch = Watch::start()?;
@@ -642,8 +645,8 @@ fn place(term: i64, ws_name: &str, mut selected: i64, slots: &[String]) -> Resul
 	while !pending.is_empty() {
 		let Ok(ev) = watch.rx.recv_timeout(deadline.saturating_duration_since(Instant::now())) else { break };
 		let Event::Window { id: viewer, name, .. } = ev else { continue };
-		let Ok(path) = Path::new(&name).canonicalize() else { continue }; // a title that names no file is not a viewer
-		let Some(i) = pending.iter().position(|(pdf, _)| path == *pdf) else { continue };
+		// longest, so `/a/b/x.pdf` goes to the `a/b/x` src and not to a `b/x` one
+		let Some((i, _)) = pending.iter().enumerate().filter(|(_, (pdf, _))| name.ends_with(pdf.as_str())).max_by_key(|(_, (pdf, _))| pdf.len()) else { continue };
 		let (_, placeholder) = pending.swap_remove(i);
 		cmd(&format!("[con_id={viewer}] swap container with con_id {placeholder}"))?;
 		cmd(&format!("[con_id={placeholder}] kill"))?;
