@@ -10,7 +10,7 @@ function dirw
 	direnv deny
 end
 complete -c dirw -w direnv
-# forced rebuild, for env inputs outside the watched files; nix-direnv-reload rebuilds in place (keeps gcroots), nuking .direnv is the fallback
+# forced rebuild, for env inputs outside flake.nix/flake.lock; nix-direnv-reload rebuilds in place (keeps gcroots), nuking .direnv is the fallback
 function dirr
 	git add -A
 	if test -x .direnv/bin/nix-direnv-reload

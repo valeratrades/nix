@@ -44,9 +44,10 @@ in
     # `{nix,flake}-profile*` also matches `flake-tmp-profile.*`, deleting the tmp profile before its GC root is made.
     #WAIT: https://github.com/nix-community/nix-direnv/issues/546
     #WAIT: https://github.com/direnv/direnv/issues/1181
-    # Staleness is the watched files' content against `<profile>.digest`, not their mtime against the .rc: a checkout,
-    # rebase or `touch` changes no content, so it costs no re-evaluation. A cache from before digests keeps the mtime
-    # rule until its first hit records one, so existing caches don't all re-evaluate at once.
+    # Re-evaluates only when flake.nix/flake.lock content differs from the eval that made the cache (`<profile>.digest`), or
+    # on `dirr`; never on mtime, other watched files or upstream. A cache without a matching digest is adopted iff its
+    # `flake-inputs/` holds a source with the current content: that's the flake itself as of its last eval (an input
+    # missing either file is just not it, hence its sha1sum stderr dropped).
     # The eval-failure fallback sources the old .rc without consulting `profile_missing`, so a cache whose closure was
     # GC'd would replay a shellHook of dangling store paths. Staleness may fall back, absence must rebuild.
     # A failed load (e.g. v_flakes' generation guard) keeps no `watch_file` — not even the .rc — so the reload
@@ -62,27 +63,33 @@ in
 touch "$PWD/.envrc"' \
           --replace-fail '_nix build --out-link "$symlink" "$storepath"' '_nix build --out-link "$symlink" "$(readlink -f "$storepath")"' \
           --replace-fail 'if [[ $_nix_direnv_allow_fallback -eq 1 ]]; then' 'if [[ $_nix_direnv_allow_fallback -eq 1 && $profile_missing -eq 0 && $profile_rc_missing -eq 0 ]]; then' \
+          --replace-fail '  local flake_inputs="''${layout_dir}/flake-inputs/"' '  local flake_inputs="''${layout_dir}/flake-inputs/"
+  local digest_files=("$flake_dir/flake.nix" "$flake_dir/flake.lock")' \
+          --replace-fail '  profile="''${layout_dir}/nix-profile-''${version:-unknown}$(_nix_argsum_suffix "$*")"' '  profile="''${layout_dir}/nix-profile-''${version:-unknown}$(_nix_argsum_suffix "$*")"
+  local -n digest_files=watches' \
           --replace-fail '  for file in "''${watches[@]}"; do
     if [[ $file -nt $profile_rc ]]; then
       newer_files+=("$file")
     fi
-  done' '  local sums= old_sums= line= existing=()
-  for file in "''${watches[@]}"; do [[ -f $file ]] && existing+=("$file"); done
-  [[ ''${#existing[@]} -eq 0 ]] || sums=$(sha1sum -- "''${existing[@]}")
-  if [[ ! -e ''${profile}.digest ]]; then
-    for file in "''${existing[@]}"; do [[ ! $file -nt $profile_rc ]] || newer_files+=("$file"); done
-  else
-    old_sums=$(<"''${profile}.digest")
-    if [[ $sums != "$old_sums" ]]; then
-      local -A old=()
-      while IFS= read -r line; do [[ -z $line ]] || old[$line]=1; done <<<"$old_sums"
-      while IFS= read -r line; do [[ -z $line || -n ''${old[$line]-} ]] || newer_files+=("''${line#*  }"); done <<<"$sums"
-      [[ ''${#newer_files[@]} -gt 0 ]] || newer_files+=("a watched file was removed")
+  done' '  local sums= got= line= src= existing=()
+  for file in "''${digest_files[@]}"; do [[ -f $file ]] && existing+=("$file"); done
+  [[ ''${#existing[@]} -eq 0 ]] || while read -r line _; do sums+=$line; done < <(sha1sum -- "''${existing[@]}")
+  if [[ ! -e ''${profile}.digest || $(<"''${profile}.digest") != "$sums" ]]; then
+    newer_files=("''${existing[@]}")
+    [[ ''${#newer_files[@]} -gt 0 ]] || newer_files=("''${profile}.digest")
+    if [[ $profile_rc_missing -eq 0 && ''${#existing[@]} -gt 0 ]]; then
+      for src in "$layout_dir"/flake-inputs/*/; do
+        got=
+        while read -r line _; do got+=$line; done < <(sha1sum -- "''${existing[@]/#*\//$src}" 2>/dev/null)
+        if [[ $got == "$sums" ]]; then
+          newer_files=()
+          echo -n "$sums" >"''${profile}.digest"
+          break
+        fi
+      done
     fi
   fi' \
-          --replace-fail '      _nix_direnv_info "Using cached dev shell"' '      _nix_direnv_info "Using cached dev shell"
-      [[ -e ''${profile}.digest ]] || echo -n "$sums" >"''${profile}.digest"' \
-          --replace-fail 'cache invalidated: files newer than cache:' 'cache invalidated: watched files changed:' \
+          --replace-fail 'cache invalidated: files newer than cache:' 'cache invalidated: changed since its eval:' \
           --replace-fail 'echo "$tmp_profile_rc" >"$profile_rc"' 'echo "$tmp_profile_rc" >"$profile_rc"
         echo -n "$sums" >"''${profile}.digest"' \
           --replace-fail '|| ''${#newer_files[@]} -gt 0 ]]; then' '|| ''${#newer_files[@]} -gt 0 || -n ''${_nix_direnv_force_reload-} ]]; then'

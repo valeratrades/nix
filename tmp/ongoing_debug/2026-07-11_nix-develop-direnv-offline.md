@@ -1,20 +1,23 @@
 # make `direnv allow` / `nix develop` never touch network unless cache is fully missing
 
 ## Goal
-Entering an env whose inputs did not change costs nothing: no re-evaluation, no network.
-Network only when the env has no local cache at all, or its watched files' content changed.
+Entering an env costs no evaluation and no network unless flake.nix/flake.lock content differs from
+the eval that built its cache (or the cache is absent, or `dirr` forces it).
 
-## Tried and dropped: manual reload (2026-07-11 → 2026-12-04)
-`_nix_direnv_manual_reload=1` pinned any existing cache even after a real `flake.lock` bump. The stale
-env's v_flakes generation guard then exited, leaving editors (tinymist) with no env at all: a
-misleading "package version does not exist" instead of a reload prompt. The real complaint was
-mtime invalidation (checkouts, rebases, `touch` all re-evaluated), not invalidation itself.
+## Tried and dropped
+- **manual reload** (2026-07-11 → 2026-12-04): pinned caches across real `flake.lock` bumps; the stale
+  env's v_flakes generation guard then exited, editors got no env at all.
+- **all watched files, content digest, mtime rule for digest-less caches** (2026-12-04 → 2026-12-08):
+  `.envrc`/direnvrc edits re-evaluated; mtime still judged pre-digest caches (a checkout or rebase of
+  flake.nix with no content change re-evaluated).
 
 ## The fix
-1. **`overlays/patched/default.nix`** — `nix-direnv`: staleness is the sha1 of each watched file
-   against `<profile>.digest`, written next to the .rc on every rebuild. Unchanged content: cache hit
-   (~0.3s on a scratch flake). Also kept: the eval-failure fallback refuses a GC'd cache (absence
-   must rebuild); force reload rebuilds on its own.
+1. **`overlays/patched/default.nix`** — `nix-direnv`: stale iff sha1 of flake.nix+flake.lock differs
+   from `<profile>.digest`. No digest / non-matching digest: adopt the cache iff some
+   `.direnv/flake-inputs/*` (wiped on every rebuild, so only the last eval's) holds identical
+   flake.nix+flake.lock — that's the flake's own source as evaluated. No mtime anywhere.
+   Scratch-flake check (2026-12-08): touch, .envrc edit, missing digest, garbage digest → cached;
+   content change and revert-to-older → eval.
 
 2. **`home/config/fish/app_aliases/nix/__main__.fish`** — `nix` function wrapping
    `nix develop`: probe `print-dev-env --offline --max-jobs 0`; on success run
