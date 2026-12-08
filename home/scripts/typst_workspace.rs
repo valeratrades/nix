@@ -21,6 +21,9 @@ serde_json = "1.0"
 //!     └── P  tabbed  ← typst-out viewer per .typ src 50%
 //! ```
 //!
+//! Either section may be omitted: the other then takes C0's full height, and T and C0 split 50/50.
+//! Without srcs T stays the shell it was.
+//!
 //! `srcs.focus` / `docs.focus` (0-based, as nix's `elemAt`) pick the tab each lands on;
 //! sectioned docs carry a `focus` per section, the first in `docs.order` landing on top.
 //!
@@ -49,6 +52,7 @@ const MARK: &str = "_typst_workspace";
 
 /// ponytail: hardcoded split ratios, add config knobs when one is actually wanted
 const DOCS_WIDTH_PPT: u32 = 40;
+const LONE_WIDTH_PPT: u32 = 50;
 
 const KILL_TIMEOUT: Duration = Duration::from_secs(5);
 const SPAWN_TIMEOUT: Duration = Duration::from_secs(15);
@@ -56,6 +60,7 @@ const SPAWN_TIMEOUT: Duration = Duration::from_secs(15);
 const PLACE_TIMEOUT: Duration = Duration::from_secs(120);
 
 const EXAMPLE: &str = r#"{
+  # either of srcs / docs may be omitted, not both
   srcs = [ ./main.typ ./appendix.typ ]; # shorthand for `srcs.files`
   docs = {
     files = [ ../refs/stoch_1.pdf /abs/path/other.pdf ];
@@ -369,7 +374,7 @@ fn leaf_ids(node: &Value, out: &mut Vec<i64>) {
 // --- config ------------------------------------------------------------------
 
 /// docs come back as sections in display order; the flat form is a single section
-fn read_config(cwd: &Path) -> Result<(Scope, Vec<Scope>)> {
+fn read_config(cwd: &Path) -> Result<(Option<Scope>, Vec<Scope>)> {
 	let path = cwd.join(CONFIG);
 	if !path.is_file() {
 		return Err(miette!(help = EXAMPLE, "no {CONFIG} in {}", cwd.display()));
@@ -392,8 +397,8 @@ fn read_config(cwd: &Path) -> Result<(Scope, Vec<Scope>)> {
 		return Err(miette!(help = EXAMPLE, "unknown key `{k}` in {CONFIG}"));
 	}
 
-	let scope = |key: &str, v: Option<&Value>| -> Result<Scope> {
-		let scope = v.and_then(Value::as_object).ok_or_else(|| miette!(help = EXAMPLE, "{CONFIG}: `{key}` is missing"))?;
+	let scope = |key: &str, v: &Value| -> Result<Scope> {
+		let scope = v.as_object().ok_or_else(|| miette!(help = EXAMPLE, "{CONFIG}: `{key}` = {v} is not a list or an attrset"))?;
 		if let Some(k) = scope.keys().find(|k| *k != "files" && *k != "focus") {
 			return Err(miette!(help = EXAMPLE, "unknown key `{key}.{k}` in {CONFIG}"));
 		}
@@ -416,8 +421,9 @@ fn read_config(cwd: &Path) -> Result<(Scope, Vec<Scope>)> {
 		};
 		Ok(Scope { files, focus })
 	};
-	let srcs = scope("srcs", obj.get("srcs"))?;
+	let srcs = obj.get("srcs").map(|v| scope("srcs", v)).transpose()?;
 	let docs = match obj.get("docs") {
+		None => Vec::new(),
 		Some(Value::Object(d)) if !d.contains_key("files") => {
 			let names: Vec<&str> = d.keys().map(String::as_str).filter(|k| *k != "order").collect();
 			if names.is_empty() {
@@ -431,25 +437,27 @@ fn read_config(cwd: &Path) -> Result<(Scope, Vec<Scope>)> {
 					.filter(|o| o.len() == names.len() && names.iter().all(|n| o.contains(n)))
 					.ok_or_else(|| miette!("{CONFIG}: `docs.order` = {v} must name each of the sections {names:?} once"))?,
 			};
-			order.into_iter().map(|g| scope(&format!("docs.{g}"), d.get(g))).collect::<Result<Vec<_>>>()?
+			order.into_iter().map(|g| scope(&format!("docs.{g}"), &d[g])).collect::<Result<Vec<_>>>()?
 		}
-		d => vec![scope("docs", d)?],
+		Some(d) => vec![scope("docs", d)?],
 	};
+	if srcs.is_none() && docs.is_empty() {
+		return Err(miette!(help = EXAMPLE, "{CONFIG}: neither `srcs` nor `docs` is given"));
+	}
 
-	if !srcs.files.iter().any(|s| is_typ(s)) {
+	let src_files = srcs.iter().flat_map(|s| &s.files);
+	if srcs.is_some() && !src_files.clone().any(|s| is_typ(s)) {
 		return Err(miette!(help = EXAMPLE, "{CONFIG}: no `.typ` among srcs"));
 	}
 	let mut stems = HashSet::new();
-	for s in srcs.files.iter().filter(|s| is_typ(s)) {
+	for s in src_files.clone().filter(|s| is_typ(s)) {
 		let stem = s.file_stem().ok_or_else(|| miette!("{CONFIG}: src `{}` has no file name", s.display()))?.to_string_lossy().into_owned();
 		if !stems.insert(stem.clone()) {
 			return Err(miette!("{CONFIG}: two srcs share the stem `{stem}` — their viewers would be indistinguishable"));
 		}
 	}
 
-	let missing: Vec<String> = srcs
-		.files
-		.iter()
+	let missing: Vec<String> = src_files
 		.chain(docs.iter().flat_map(|g| &g.files))
 		.filter(|p| !p.exists())
 		.map(|p| p.display().to_string())
@@ -528,15 +536,22 @@ fn build(tab: Option<&str>) -> Result<()> {
 	let light = zathura_light_dir()?;
 	let doc_cmd = |d: &Path| format!("zathura -c {} {}", sh_quote(&light), sh_quote(d));
 
-	let z1 = watch.open(term, &doc_cmd(&docs[0].files[0]))?;
-	cmd(&format!("[con_id={z1}] resize set width {DOCS_WIDTH_PPT} ppt"))?;
-	cmd(&format!("[con_id={z1}] splitv"))?;
+	let c0 = watch.open(term, &docs.first().map_or_else(|| "zathura".to_owned(), |g| doc_cmd(&g.files[0])))?;
+	let width = if srcs.is_some() && !docs.is_empty() { DOCS_WIDTH_PPT } else { LONE_WIDTH_PPT };
+	cmd(&format!("[con_id={c0}] resize set width {width} ppt"))?;
 
 	// Typst viewers are spawned by `typst watch --open` from inside nvim, seconds
 	// after we are gone, and land next to whatever has focus then. A throwaway window
 	// holds each slot; `--_place` swaps them out. sway 1.11 has no `append_layout`, so a
 	// declarative layout with swallow criteria is not on the table.
-	let p0 = watch.open(z1, "zathura")?;
+	let srcs = match srcs {
+		None => None,
+		Some(s) if docs.is_empty() => Some((s, c0)),
+		Some(s) => {
+			cmd(&format!("[con_id={c0}] splitv"))?;
+			Some((s, watch.open(c0, "zathura")?))
+		}
+	};
 
 	let tab = |first: i64, rest: Vec<String>| -> Result<Vec<i64>> {
 		let mut ids = vec![first];
@@ -552,15 +567,20 @@ fn build(tab: Option<&str>) -> Result<()> {
 	};
 	let rest = |s: &Scope| s.files[1..].iter().map(|d| doc_cmd(d)).collect();
 	// heads first, so each section's tabbed con wraps a leaf already inside C1; a lone section's head needs no wrapper
-	let heads = tab(z1, docs[1..].iter().map(|g| doc_cmd(&g.files[0])).collect())?;
+	let heads = tab(c0, docs.iter().skip(1).map(|g| doc_cmd(&g.files[0])).collect())?;
 	let mut picks = Vec::new();
 	for (head, g) in heads.into_iter().zip(&docs) {
 		picks.push(tab(head, rest(g))?[g.focus]);
 	}
-	let typs: Vec<&PathBuf> = srcs.files.iter().filter(|s| is_typ(s)).collect();
-	let placeholders = tab(p0, vec!["zathura".to_owned(); typs.len() - 1])?;
-	// a non-.typ focus has no viewer of its own; the next .typ's (else the last) stands in
-	let viewer = placeholders[srcs.files[..srcs.focus].iter().filter(|s| is_typ(s)).count().min(typs.len() - 1)];
+	let srcs = srcs
+		.map(|(s, p0)| -> Result<_> {
+			let typs = s.files.iter().filter(|f| is_typ(f)).count();
+			let placeholders = tab(p0, vec!["zathura".to_owned(); typs - 1])?;
+			// a non-.typ focus has no viewer of its own; the next .typ's (else the last) stands in
+			let viewer = placeholders[s.files[..s.focus].iter().filter(|f| is_typ(f)).count().min(typs - 1)];
+			Ok((s, placeholders, viewer))
+		})
+		.transpose()?;
 
 	cmd(&format!("unmark {MARK}"))?;
 	// focusing is the only way to pick a tab, and it would drag us onto a workspace the user left
@@ -568,11 +588,15 @@ fn build(tab: Option<&str>) -> Result<()> {
 		for doc in picks.iter().rev() {
 			cmd(&format!("[con_id={doc}] focus"))?;
 		}
-		cmd(&format!("[con_id={viewer}] focus"))?;
+		if let Some((_, _, viewer)) = &srcs {
+			cmd(&format!("[con_id={viewer}] focus"))?;
+		}
 		cmd(&format!("[con_id={term}] focus"))?;
 	}
 	drop(watch);
 
+	let Some((srcs, placeholders, viewer)) = srcs else { return Ok(()) };
+	let typs: Vec<&PathBuf> = srcs.files.iter().filter(|s| is_typ(s)).collect();
 	let slots = typs.iter().zip(&placeholders).map(|(s, p)| {
 		format!("{}={p}", s.file_stem().expect("checked in read_config").to_string_lossy())
 	});
