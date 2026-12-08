@@ -74,8 +74,12 @@ return {
 			return args
 		end
 
+		local search_root = nil -- `<space>sr`: pickers search from here instead of cwd, which stays put for root-relative discovery
+
 		local function get_gs()
 			return {
+				cwd = search_root,
+				results_title = search_root and ("root: " .. vim.fn.fnamemodify(search_root, ':~')),
 				hidden = true,
 				file_ignore_patterns = build_ignore_patterns(),
 				-- For find_files (uses fd)
@@ -235,13 +239,18 @@ return {
 		end, { desc = "Live grep (oil/file dir)" })
 		K({ 'n', 'v' }, '<space>ss', function() builtin.grep_string(get_gs()) end,
 			{ desc = "Grep visual selection or word under cursor" })
-		K('n', '<space>sk', function() builtin.keymaps(get_gs()) end, { desc = "Keymaps" })
+		K('n', '<space>sr', function()
+			local dir = vim.fs.normalize(vim.bo.filetype == 'oil' and require('oil').get_current_dir() or vim.fn.expand('%:p:h'))
+			search_root = (dir ~= search_root and dir ~= vim.fn.getcwd()) and dir or nil
+			vim.notify("Search root: " .. vim.fn.fnamemodify(search_root or vim.fn.getcwd(), ':~'), vim.log.levels.INFO)
+		end, { desc = "Toggle search root at current dir" })
+		K('n', '<space>sk', function() builtin.keymaps() end, { desc = "Keymaps" })
 		K('n', '<space>sg', function() builtin.git_files(get_gs()) end, { desc = "Git files" })
 		K('n', '<space>sp', "<cmd>Telescope persisted<cr>", { desc = "Persisted: sessions" })
 		K('n', '<space>sb', function() builtin.buffers(get_gs()) end, { desc = "Find buffers" })
-		K('n', '<space>sh', function() builtin.help_tags(get_gs()) end, { desc = "Neovim documentation" })
-		K('n', '<space>sl', function() builtin.loclist(get_gs()) end, { desc = "Telescope loclist" })
-		K('n', '<space>sn', function() builtin.find_files({ hidden = true, no_ignore_parent = true }) end,
+		K('n', '<space>sh', function() builtin.help_tags() end, { desc = "Neovim documentation" })
+		K('n', '<space>sl', function() builtin.loclist() end, { desc = "Telescope loclist" })
+		K('n', '<space>sn', function() builtin.find_files({ cwd = search_root, hidden = true, no_ignore_parent = true }) end,
 			{ desc = "No_ignore_parent" })
 		K('n', '<space>st', function()
 			require('rust_plugins').find_todo()
