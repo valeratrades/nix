@@ -457,13 +457,6 @@ fn read_config(cwd: &Path) -> Result<(Option<Scope>, Vec<Scope>)> {
 	if srcs.is_some() && !src_files.clone().any(|s| is_typ(s)) {
 		return Err(miette!(help = EXAMPLE, "{CONFIG}: no `.typ` among srcs"));
 	}
-	let mut stems = HashSet::new();
-	for s in src_files.clone().filter(|s| is_typ(s)) {
-		let stem = s.file_stem().ok_or_else(|| miette!("{CONFIG}: src `{}` has no file name", s.display()))?.to_string_lossy().into_owned();
-		if !stems.insert(stem.clone()) {
-			return Err(miette!("{CONFIG}: two srcs share the stem `{stem}` — their viewers would be indistinguishable"));
-		}
-	}
 
 	let missing: Vec<String> = src_files
 		.chain(docs.iter().flat_map(|g| &g.files))
@@ -605,9 +598,14 @@ fn build(tab: Option<&str>) -> Result<()> {
 
 	let Some((srcs, placeholders, viewer)) = srcs else { return Ok(()) };
 	let typs: Vec<&PathBuf> = srcs.files.iter().filter(|s| is_typ(s)).collect();
-	let slots = typs.iter().zip(&placeholders).map(|(s, p)| {
-		format!("{}={p}", s.file_stem().expect("checked in read_config").to_string_lossy())
-	});
+	let slots = typs
+		.iter()
+		.zip(&placeholders)
+		.map(|(s, p)| -> Result<String> {
+			let dir = s.parent().expect("joined onto cwd").canonicalize().map_err(|e| miette!("cannot resolve {}: {e}", s.display()))?;
+			Ok(format!("{}={p}", dir.join(s.with_extension("pdf").file_name().expect("exists, checked in read_config")).display()))
+		})
+		.collect::<Result<Vec<_>>>()?;
 	let exe = std::env::current_exe().map_err(|e| miette!("cannot find own path: {e}"))?;
 	Command::new(exe)
 		.args(["--_place".to_owned(), term.to_string(), ws_name.clone(), viewer.to_string()])
@@ -629,14 +627,14 @@ fn build(tab: Option<&str>) -> Result<()> {
 }
 
 /// Viewers are told apart by title: zathura titles a window with its file's path, and
-/// typst names the output `<stem>.pdf`.
+/// typst writes `<stem>.pdf` next to the source.
 /// `selected` is the placeholder holding the slot whose tab should stay up; swaps reshuffle tab focus.
 fn place(term: i64, ws_name: &str, mut selected: i64, slots: &[String]) -> Result<()> {
 	let mut pending = slots
 		.iter()
 		.map(|s| {
-			let (stem, p) = s.rsplit_once('=').ok_or_else(|| miette!("`{s}` is not a <stem>=<con_id> slot"))?;
-			Ok((format!("{stem}.pdf"), id_arg(p)?))
+			let (pdf, p) = s.rsplit_once('=').ok_or_else(|| miette!("`{s}` is not a <pdf>=<con_id> slot"))?;
+			Ok((PathBuf::from(pdf), id_arg(p)?))
 		})
 		.collect::<Result<Vec<_>>>()?;
 	let watch = Watch::start()?;
@@ -644,7 +642,8 @@ fn place(term: i64, ws_name: &str, mut selected: i64, slots: &[String]) -> Resul
 	while !pending.is_empty() {
 		let Ok(ev) = watch.rx.recv_timeout(deadline.saturating_duration_since(Instant::now())) else { break };
 		let Event::Window { id: viewer, name, .. } = ev else { continue };
-		let Some(i) = pending.iter().position(|(pdf, _)| name == *pdf || name.ends_with(&format!("/{pdf}"))) else { continue };
+		let Ok(path) = Path::new(&name).canonicalize() else { continue }; // a title that names no file is not a viewer
+		let Some(i) = pending.iter().position(|(pdf, _)| path == *pdf) else { continue };
 		let (_, placeholder) = pending.swap_remove(i);
 		cmd(&format!("[con_id={viewer}] swap container with con_id {placeholder}"))?;
 		cmd(&format!("[con_id={placeholder}] kill"))?;
