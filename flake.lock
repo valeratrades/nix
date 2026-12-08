@@ -24,11 +24,11 @@
         "v_flakes": "v_flakes_2"
       },
       "locked": {
-        "lastModified": 1794007082,
-        "narHash": "sha256-VbBL3DDzBlWc7fiXjr1xgPd/ZRo3QAqalP1z+PxrwJo=",
+        "lastModified": 1796684880,
+        "narHash": "sha256-cGjTXINLKOK0y4TfTuJbYOvMYqDvt7S+DjNEnySRRfk=",
         "owner": "valeratrades",
         "repo": "auto_redshift",
-        "rev": "d9280740defc2a2b364cf09ef8401ff165e42c1c",
+        "rev": "c158662366ea983896a68f1a6f305c9d69fedd7c",
         "type": "github"
       },
       "original": {
@@ -8138,11 +8138,11 @@
         "rust-overlay": "rust-overlay_2"
       },
       "locked": {
-        "lastModified": 1794005799,
-        "narHash": "sha256-lEX4AjLYGQDVp/Cggng6IYz3BV9m3UBJLl5M9a7vVXQ=",
+        "lastModified": 1796671902,
+        "narHash": "sha256-DsdBQm+P7WHyhpkHKZJDH5/JYUvuRKYoVVB0WEQK8mg=",
         "owner": "valeratrades",
         "repo": "v_flakes",
-        "rev": "ec09427d23dc4c20990659b5dba002a25d019cb4",
+        "rev": "c1c076eadd55763171fc0cbe113f3853cb11840d",
         "type": "github"
       },
       "original": {
