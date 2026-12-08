@@ -411,7 +411,6 @@
               # Allow extensions (Vimium etc.) to inject into chrome:// pages and the NTP.
               # Chrome Web Store remains blocked (separate hardcoded restriction).
               "--extensions-on-chrome-urls"
-              "--test-type" # suppresses the "unsupported command-line flag" infobar the above triggers
               # Stop Google's server-side Finch/Variations from remote-toggling features
               # mid-day without our consent (UI redesigns, extension restrictions, etc.).
               "--disable-field-trial-config"

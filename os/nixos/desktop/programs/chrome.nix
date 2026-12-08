@@ -82,6 +82,11 @@ in
     TabDiscardingExceptions = tabDiscardingExceptions;
   };
 
+  # --extensions-on-chrome-urls (hm-shared/home.nix) otherwise gets a permanent "unsupported command-line flag" infobar; --test-type stopped suppressing it.
+  environment.etc."opt/chrome/policies/managed/flags.json".text = builtins.toJSON {
+    CommandLineFlagSecurityWarningsEnabled = false;
+  };
+
   environment.etc."opt/chrome/policies/managed/protocols.json".text = builtins.toJSON {
     AutoLaunchProtocolsFromOrigins = [
       { protocol = "gologin"; allowed_origins = [ "https://app.gologin.com" ]; } # desktop login handoff
