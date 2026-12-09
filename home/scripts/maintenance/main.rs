@@ -18,7 +18,7 @@ use serde::Deserialize;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::cell::Cell;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fmt::Display;
 use std::fs;
 use std::io::{self, BufRead, IsTerminal, Write};
@@ -64,6 +64,13 @@ enum Cmd {
     /// Move `from` to `to`, leaving `from` as a redirect the `redirects` task removes once unfollowed for horizon_long.
     /// Then re-roots what records the old path: git worktree links, tmux sessions, claude projects/history/config, direnv trust, zoxide. A `from` already redirecting to `to` gets just that.
     Mv { from: PathBuf, to: PathBuf },
+    /// Remove the build artefacts of the repos holding `paths` (a path outside any repo is cleaned itself), and each repo's `tmp/` once it holds `tmp_min_gb`.
+    Clean {
+        #[arg(required = true)]
+        paths: Vec<PathBuf>,
+        #[arg(long, default_value_t = 1.0)]
+        tmp_min_gb: f64,
+    },
 }
 
 const PROJECT_ROOTS: [&str; 5] = ["tmp", "s", "g", "leetcode", "uni"]; // under $HOME
@@ -174,10 +181,47 @@ fn main() {
         verbosity: args.verbosity,
         done: Mutex::new(vec![]),
     };
-    if let Some(Cmd::Mv { from, to }) = args.cmd {
-        TASK.set(Some("mv"));
-        ctx.mv(&from, &to);
-        return ctx.print_report(&["mv"]);
+    match args.cmd {
+        Some(Cmd::Mv { from, to }) => {
+            TASK.set(Some("mv"));
+            ctx.mv(&from, &to);
+            return ctx.print_report(&["mv"]);
+        }
+        Some(Cmd::Clean { paths, tmp_min_gb }) => {
+            TASK.set(Some("clean"));
+            let repos: BTreeSet<PathBuf> = paths
+                .iter()
+                .map(|p| {
+                    let p = p.canonicalize().unwrap_or_else(|e| panic!("{}: {e}", p.display()));
+                    assert!(p.is_dir(), "{}: not a dir", p.display());
+                    p.ancestors().find(|a| a.join(".git").exists()).unwrap_or(&p).to_owned()
+                })
+                .collect();
+            let mut doomed: Vec<PathBuf> = repos.iter().flat_map(|repo| ctx.artefacts(repo)).collect();
+            for tmp in repos.iter().map(|repo| repo.join("tmp")).filter(|tmp| tmp.is_dir()) {
+                match unit(tmp.clone(), false) {
+                    Ok(u) if u.bytes as f64 >= tmp_min_gb * (1u64 << 30) as f64 => doomed.push(tmp),
+                    Ok(_) => {}
+                    Err(e) => ctx.report(true, format_args!("keeping {}: {e}", tmp.display())),
+                }
+            }
+            std::thread::scope(|s| {
+                if args.verbosity == 1 && io::stderr().is_terminal() {
+                    s.spawn(render);
+                }
+                std::thread::scope(|s| {
+                    for path in &doomed {
+                        s.spawn(|| {
+                            TASK.set(Some("clean"));
+                            ctx.remove(path, "requested");
+                        });
+                    }
+                });
+                STATUS.lock().expect(STATUS_LOCK).stop = true;
+            });
+            return ctx.print_report(&["clean"]);
+        }
+        None => {}
     }
 
     let mut tasks: Vec<&str> = match args.only {
@@ -506,14 +550,6 @@ impl Ctx {
             Err(e) if e.kind() == io::ErrorKind::NotFound => UNIX_EPOCH, // never cleaned: everything was touched since
             Err(e) => panic!("{}: {e}", self.last_clean.display()),
         };
-        let cargo = |project: &Path, args: &[&str], why: String| match self.dry_run {
-            true => self.report(false, format_args!("would cargo {} {} ({why})", args.join(" "), project.display())),
-            false => {
-                if self.run(Command::new("cargo").args(args).current_dir(project)) {
-                    self.report(false, format_args!("cargo {} {} ({why})", args.join(" "), project.display()));
-                }
-            }
-        };
         let sweep_days = (self.cfg.horizon_long.duration().as_secs() / 86400).to_string();
 
         for dir in PROJECT_ROOTS.map(|d| self.home.join(d)) {
@@ -526,6 +562,7 @@ impl Ctx {
                 println!("Searching for stale projects in: \x1b[34m{}\x1b[0m", dir.display());
             }
 
+            let mut cleaned: Option<PathBuf> = None; // the latest unused project, whose artefacts all went
             let mut walk = WalkDir::new(&dir).into_iter();
             while let Some(entry) = walk.next() {
                 let entry = match entry {
@@ -535,50 +572,59 @@ impl Ctx {
                         continue;
                     }
                 };
-                let project = entry.path().parent().unwrap();
-                let is_dir = entry.file_type().is_dir();
-                if is_dir {
-                    doing(format_args!("scanning {}", entry.path().display()));
-                }
-
-                // a target dir cargo tags, anywhere but `<project>/target` (whose project `cargo clean`s it): CARGO_TARGET_DIRs, container build outputs
-                let stray_target = is_dir
-                    && !(entry.file_name() == "target" && project.join("Cargo.toml").exists())
-                    && fs::read_to_string(entry.path().join("CACHEDIR.TAG")).is_ok_and(|tag| tag.contains("created by cargo"));
-                if stray_target {
-                    walk.skip_current_dir();
-                    if let Some(days) = self.project_last_use(entry.path(), false).and_then(|t| self.unused_days(t, self.cfg.horizon_long)) {
-                        self.remove(entry.path(), format_args!("cargo target dir, not built for {days}d"));
+                let path = entry.path();
+                let parent = path.parent().unwrap();
+                let in_cleaned = cleaned.as_ref().is_some_and(|c| path.starts_with(c));
+                if is_artefact(&entry) {
+                    if entry.file_type().is_dir() {
+                        walk.skip_current_dir();
+                    }
+                    // a target dir anywhere but `<project>/target` (which goes with its project): CARGO_TARGET_DIRs, container build outputs
+                    let stray_target = !in_cleaned && cargo_target(path) && !(entry.file_name() == "target" && parent.join("Cargo.toml").exists());
+                    if stray_target && let Some(days) = self.project_last_use(path, false).and_then(|t| self.unused_days(t, self.cfg.horizon_long)) {
+                        self.remove(path, format_args!("cargo target dir, not built for {days}d"));
                     }
                     continue;
                 }
+                if !entry.file_type().is_dir() {
+                    continue;
+                }
+                doing(format_args!("scanning {}", path.display()));
                 match entry.file_name().to_str() {
-                    Some("target" | "node_modules") if is_dir => walk.skip_current_dir(),
-                    Some("Cargo.toml") if project.join("target").exists() => {
-                        let Some(last_use) = self.project_last_use(project, false) else { continue };
-                        match self.unused_days(last_use, self.cfg.horizon_long) {
-                            Some(days) => cargo(project, &["clean"], format!("unused {days}d")),
-                            None if last_use > last_clean => cargo(project, &["sweep", "--time", &sweep_days], "touched since last clean".into()),
-                            None => {}
-                        }
-                    }
-                    Some("worktrees") if is_dir && project.ends_with(".claude") => self.remove_stale_worktrees(entry.path()), // before the walk reads it, so it descends only into survivors
-                    // repo root: clean stale dist/ and result/ (nix build symlink)
                     Some(".git") => {
-                        if is_dir {
-                            walk.skip_current_dir();
+                        walk.skip_current_dir();
+                        continue;
+                    }
+                    Some("worktrees") if parent.ends_with(".claude") => self.remove_stale_worktrees(path), // before the walk reads it, so it descends only into survivors
+                    _ => {}
+                }
+                if in_cleaned || !(path.join(".git").exists() || path.join("Cargo.toml").exists()) {
+                    continue;
+                }
+                let artefacts = self.artefacts(path);
+                if artefacts.is_empty() {
+                    continue;
+                }
+                let Some(last_use) = self.project_last_use(path, false) else { continue };
+                match self.unused_days(last_use, self.cfg.horizon_long) {
+                    Some(days) => {
+                        for artefact in &artefacts {
+                            self.remove(artefact, format_args!("project unused {days}d"));
                         }
-                        let artefacts: Vec<_> = ["dist", "result"].map(|name| project.join(name)).into_iter().filter(|a| a.symlink_metadata().is_ok()).collect();
-                        if artefacts.is_empty() {
-                            continue;
-                        }
-                        if let Some(days) = self.project_last_use(project, false).and_then(|t| self.unused_days(t, self.cfg.horizon_long)) {
-                            for artefact in &artefacts {
-                                self.remove(artefact, format_args!("project unused {days}d"));
+                        cleaned = Some(path.to_owned());
+                    }
+                    None if last_use > last_clean && path.join("Cargo.toml").exists() && artefacts.contains(&path.join("target")) => {
+                        let why = "touched since last clean";
+                        match self.dry_run {
+                            true => self.report(false, format_args!("would cargo sweep {} ({why})", path.display())),
+                            false => {
+                                if self.run(Command::new("cargo").args(["sweep", "--time", &sweep_days]).current_dir(path)) {
+                                    self.report(false, format_args!("cargo sweep {} ({why})", path.display()));
+                                }
                             }
                         }
                     }
-                    _ => {}
+                    None => {}
                 }
             }
         }
@@ -587,6 +633,31 @@ impl Ctx {
             let secs = started.duration_since(UNIX_EPOCH).unwrap().as_secs();
             fs::write(&self.last_clean, secs.to_string()).unwrap_or_else(|e| panic!("{}: {e}", self.last_clean.display()));
         }
+    }
+
+    /// What builds regenerate under `root`. `.claude/` holds live agents' worktrees, which `remove_stale_worktrees` owns.
+    fn artefacts(&self, root: &Path) -> Vec<PathBuf> {
+        let mut found = vec![];
+        let mut walk = WalkDir::new(root).into_iter();
+        while let Some(entry) = walk.next() {
+            let entry = match entry {
+                Ok(entry) => entry,
+                Err(e) => {
+                    self.report(true, format_args!("keeping what's under {}: {e}", e.path().unwrap_or(root).display()));
+                    continue;
+                }
+            };
+            let is_dir = entry.file_type().is_dir();
+            if is_artefact(&entry) {
+                found.push(entry.path().to_owned());
+            } else if !(is_dir && matches!(entry.file_name().to_str(), Some(".git" | ".claude"))) {
+                continue;
+            }
+            if is_dir {
+                walk.skip_current_dir();
+            }
+        }
+        found
     }
 
     /// Plain `git worktree remove` refuses dirty or locked worktrees, so only uncommitted-nothing goes.
@@ -1341,6 +1412,20 @@ fn unit(path: PathBuf, reads: bool) -> io::Result<Unit> {
         bytes += meta.blocks() * 512;
     }
     Ok(Unit { path, last_use, bytes })
+}
+
+fn cargo_target(dir: &Path) -> bool {
+    fs::read_to_string(dir.join("CACHEDIR.TAG")).is_ok_and(|tag| tag.contains("created by cargo"))
+}
+
+/// `result` is a name only a link into the store claims: a real dir holding it is a project's own state
+fn is_artefact(entry: &walkdir::DirEntry) -> bool {
+    let name = entry.file_name().to_string_lossy();
+    match entry.file_type() {
+        t if t.is_symlink() => (name == "result" || name.starts_with("result-")) && fs::read_link(entry.path()).is_ok_and(|to| to.starts_with("/nix/store")),
+        t if t.is_dir() => matches!(&*name, "node_modules" | ".next" | ".turbo") || cargo_target(entry.path()),
+        _ => false,
+    }
 }
 
 fn days_since(t: SystemTime) -> u64 {
