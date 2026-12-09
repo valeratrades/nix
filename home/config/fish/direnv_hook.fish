@@ -78,6 +78,10 @@ function __direnv_full -a rc
     set -l ok $pipestatus[1]
     printf '%s' $out | source
     set -e __direnv_watch __direnv_mtimes
+    if test "$ok" != 0
+        echo "direnv: $rc failed to load; retrying at the next prompt" >&2 # `silent` hides direnv's own error
+        return 1
+    end
     set -q DIRENV_FILE; or return
 
     set -l watch

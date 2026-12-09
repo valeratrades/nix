@@ -48,6 +48,9 @@
       stdlib = ''
         NIX_DIRENV_SKIP_VERSION_CHECK=1
         log_status() { :; } # `silent` filters every status line anyway; this skips the `direnv log` spawn behind each
+        nix_direnv_disallow_fallback # a devShell that failed to evaluate must not load as its previous one
+        eval "_nd_$(declare -f use_flake)"
+        use_flake() { _nd_use_flake "$@" || exit 1; } # direnv reports a failed .envrc only through its exit status; `strict_env` instead trips nix-direnv's own unset vars
       '';
     };
 
