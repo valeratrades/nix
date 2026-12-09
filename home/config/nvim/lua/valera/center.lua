@@ -1,10 +1,13 @@
-local at = vim.g.center_at
-assert(type(at) == "number" and at >= 1 / 4 and at <= 1 / 2, "vim.g.center_at (init.lua) must be within [1/4, 1/2]")
-if at == 1 / 2 then return end
+local function at() -- read on every use, so re-sourcing init.lua takes effect
+	local v = vim.g.center_at
+	assert(type(v) == "number" and v >= 1 / 4 and v <= 1 / 2, "vim.g.center_at (init.lua) must be within [1/4, 1/2]")
+	return v
+end
 
 local function center()
+	if at() == 1 / 2 then return vim.cmd("normal! zz") end
 	local top, rows = vim.fn.line("."), 0
-	local target = math.floor((vim.api.nvim_win_get_height(0) - 1) * at)
+	local target = math.floor((vim.api.nvim_win_get_height(0) - 1) * at())
 	while top > 1 do
 		local prev = vim.fn.foldclosed(top - 1)
 		if prev == -1 then prev = top - 1 end
@@ -27,6 +30,7 @@ vim.api.nvim_create_autocmd({ "CursorMoved", "CursorMovedI" }, {
 })
 vim.api.nvim_create_autocmd("WinScrolled", {
 	callback = function()
+		if at() == 1 / 2 then return end
 		local win = vim.api.nvim_get_current_win()
 		local mode = vim.api.nvim_get_mode().mode:sub(1, 1)
 		if not vim.v.event[tostring(win)] or mode == "c" or mode == "t" or vim.bo.buftype == "terminal" or vim.api.nvim_win_get_config(win).relative ~= "" then return end
