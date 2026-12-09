@@ -7854,13 +7854,13 @@
       "locked": {
         "lastModified": 1795397660,
         "narHash": "sha256-lMY/5lmnD0BQxyJLbg9cAn7PBOkbVMt8VdvdlRuMwuE=",
-        "owner": "valeratrades",
+        "owner": "EV-Main",
         "repo": "v_flakes",
         "rev": "4c04bfbe8c0e2806bcd3e23a5aebe08a7774ff44",
         "type": "github"
       },
       "original": {
-        "owner": "valeratrades",
+        "owner": "EV-Main",
         "ref": "v1.6",
         "repo": "v_flakes",
         "type": "github"
@@ -7880,13 +7880,13 @@
       "locked": {
         "lastModified": 1794310702,
         "narHash": "sha256-fsVR6P+AkU6/WEtDwnXeqVwAznK5POIIIVTwJ/ab4xU=",
-        "owner": "valeratrades",
+        "owner": "EV-Main",
         "repo": "v_flakes",
         "rev": "7561678d58ece59c653c9bc8837b2508af1a8ef9",
         "type": "github"
       },
       "original": {
-        "owner": "valeratrades",
+        "owner": "EV-Main",
         "ref": "v1.6",
         "repo": "v_flakes",
         "type": "github"
@@ -7906,13 +7906,13 @@
       "locked": {
         "lastModified": 1794310702,
         "narHash": "sha256-fsVR6P+AkU6/WEtDwnXeqVwAznK5POIIIVTwJ/ab4xU=",
-        "owner": "valeratrades",
+        "owner": "EV-Main",
         "repo": "v_flakes",
         "rev": "7561678d58ece59c653c9bc8837b2508af1a8ef9",
         "type": "github"
       },
       "original": {
-        "owner": "valeratrades",
+        "owner": "EV-Main",
         "ref": "v1.6",
         "repo": "v_flakes",
         "type": "github"
@@ -7932,13 +7932,13 @@
       "locked": {
         "lastModified": 1794963274,
         "narHash": "sha256-AfoNu8WHgyNQGUlkdw3+O5OBACyrwFbhQJ42rQG04K8=",
-        "owner": "valeratrades",
+        "owner": "EV-Main",
         "repo": "v_flakes",
         "rev": "5d4c76ebb7800aeb8da47a67273b443e5148a788",
         "type": "github"
       },
       "original": {
-        "owner": "valeratrades",
+        "owner": "EV-Main",
         "ref": "v1.6",
         "repo": "v_flakes",
         "type": "github"
@@ -7958,13 +7958,13 @@
       "locked": {
         "lastModified": 1793024085,
         "narHash": "sha256-BYYsk8Uh5RWmUPsOM0lzsplraUS/ywUSMCacPT0im/U=",
-        "owner": "valeratrades",
+        "owner": "EV-Main",
         "repo": "v_flakes",
         "rev": "6486bf4f526dc82de6f6b5806d6307dd67e60c0b",
         "type": "github"
       },
       "original": {
-        "owner": "valeratrades",
+        "owner": "EV-Main",
         "ref": "v1.6",
         "repo": "v_flakes",
         "type": "github"
@@ -7984,13 +7984,13 @@
       "locked": {
         "lastModified": 1795562903,
         "narHash": "sha256-hZxWdRg8qHMWTOH9z4j5UouQk9S8D/CqS/jbW4nCHd0=",
-        "owner": "valeratrades",
+        "owner": "EV-Main",
         "repo": "v_flakes",
         "rev": "6349326b0c370dadf265b46823c24721f0b7fb5c",
         "type": "github"
       },
       "original": {
-        "owner": "valeratrades",
+        "owner": "EV-Main",
         "ref": "v1.6",
         "repo": "v_flakes",
         "type": "github"
@@ -8010,13 +8010,13 @@
       "locked": {
         "lastModified": 1795226171,
         "narHash": "sha256-MuJrtOQHEWYk/3KnygnKMILSllxOgxHp99qIo2mDUhY=",
-        "owner": "valeratrades",
+        "owner": "EV-Main",
         "repo": "v_flakes",
         "rev": "1cdb3ab5d72034f8e0104c6b85e88a2bffc2c831",
         "type": "github"
       },
       "original": {
-        "owner": "valeratrades",
+        "owner": "EV-Main",
         "ref": "v1.6",
         "repo": "v_flakes",
         "type": "github"
@@ -8036,13 +8036,13 @@
       "locked": {
         "lastModified": 1794007102,
         "narHash": "sha256-3xcLlYSoig4J1vpMEslDthNUPrjRxfQg8ziLG2yF3/o=",
-        "owner": "valeratrades",
+        "owner": "EV-Main",
         "repo": "v_flakes",
         "rev": "e8b7d9eebeb93e597f350204a25ec3eb0fdf6566",
         "type": "github"
       },
       "original": {
-        "owner": "valeratrades",
+        "owner": "EV-Main",
         "ref": "v1.6",
         "repo": "v_flakes",
         "type": "github"
@@ -8062,13 +8062,13 @@
       "locked": {
         "lastModified": 1794917627,
         "narHash": "sha256-mqFhftmRIAQFk8/IwTz6I8/T9N/K+y74waRQxJgT/4Q=",
-        "owner": "valeratrades",
+        "owner": "EV-Main",
         "repo": "v_flakes",
         "rev": "8b585d7d226bb652e9f3da81e0c37362bef9023c",
         "type": "github"
       },
       "original": {
-        "owner": "valeratrades",
+        "owner": "EV-Main",
         "ref": "v1.6",
         "repo": "v_flakes",
         "type": "github"
@@ -8088,13 +8088,13 @@
       "locked": {
         "lastModified": 1793024085,
         "narHash": "sha256-BYYsk8Uh5RWmUPsOM0lzsplraUS/ywUSMCacPT0im/U=",
-        "owner": "valeratrades",
+        "owner": "EV-Main",
         "repo": "v_flakes",
         "rev": "6486bf4f526dc82de6f6b5806d6307dd67e60c0b",
         "type": "github"
       },
       "original": {
-        "owner": "valeratrades",
+        "owner": "EV-Main",
         "ref": "v1.6",
         "repo": "v_flakes",
         "type": "github"
@@ -8114,13 +8114,13 @@
       "locked": {
         "lastModified": 1794001215,
         "narHash": "sha256-5nyFibNUhh3aUITavbS48LD8wT5iwb3C1eMX9GtmEMY=",
-        "owner": "valeratrades",
+        "owner": "EV-Main",
         "repo": "v_flakes",
         "rev": "dae0a7d83b15157e6a29b485ddad532a5d15f7a7",
         "type": "github"
       },
       "original": {
-        "owner": "valeratrades",
+        "owner": "EV-Main",
         "ref": "v1.6",
         "repo": "v_flakes",
         "type": "github"
@@ -8140,13 +8140,13 @@
       "locked": {
         "lastModified": 1796671902,
         "narHash": "sha256-DsdBQm+P7WHyhpkHKZJDH5/JYUvuRKYoVVB0WEQK8mg=",
-        "owner": "valeratrades",
+        "owner": "EV-Main",
         "repo": "v_flakes",
         "rev": "c1c076eadd55763171fc0cbe113f3853cb11840d",
         "type": "github"
       },
       "original": {
-        "owner": "valeratrades",
+        "owner": "EV-Main",
         "ref": "v1.6",
         "repo": "v_flakes",
         "type": "github"
@@ -8165,13 +8165,13 @@
       "locked": {
         "lastModified": 1786232822,
         "narHash": "sha256-uqgBTe1pVMwoXvgWik+uYIeQPSrrQvBmrNG3hEUu2nk=",
-        "owner": "valeratrades",
+        "owner": "EV-Main",
         "repo": "v_flakes",
         "rev": "94805340dfba455e26686e431808733ff3a96560",
         "type": "github"
       },
       "original": {
-        "owner": "valeratrades",
+        "owner": "EV-Main",
         "ref": "v1.6",
         "repo": "v_flakes",
         "type": "github"
@@ -8191,13 +8191,13 @@
       "locked": {
         "lastModified": 1794310702,
         "narHash": "sha256-fsVR6P+AkU6/WEtDwnXeqVwAznK5POIIIVTwJ/ab4xU=",
-        "owner": "valeratrades",
+        "owner": "EV-Main",
         "repo": "v_flakes",
         "rev": "7561678d58ece59c653c9bc8837b2508af1a8ef9",
         "type": "github"
       },
       "original": {
-        "owner": "valeratrades",
+        "owner": "EV-Main",
         "ref": "v1.6",
         "repo": "v_flakes",
         "type": "github"
@@ -8217,13 +8217,13 @@
       "locked": {
         "lastModified": 1794001215,
         "narHash": "sha256-5nyFibNUhh3aUITavbS48LD8wT5iwb3C1eMX9GtmEMY=",
-        "owner": "valeratrades",
+        "owner": "EV-Main",
         "repo": "v_flakes",
         "rev": "dae0a7d83b15157e6a29b485ddad532a5d15f7a7",
         "type": "github"
       },
       "original": {
-        "owner": "valeratrades",
+        "owner": "EV-Main",
         "ref": "v1.6",
         "repo": "v_flakes",
         "type": "github"
@@ -8243,13 +8243,13 @@
       "locked": {
         "lastModified": 1794001215,
         "narHash": "sha256-5nyFibNUhh3aUITavbS48LD8wT5iwb3C1eMX9GtmEMY=",
-        "owner": "valeratrades",
+        "owner": "EV-Main",
         "repo": "v_flakes",
         "rev": "dae0a7d83b15157e6a29b485ddad532a5d15f7a7",
         "type": "github"
       },
       "original": {
-        "owner": "valeratrades",
+        "owner": "EV-Main",
         "ref": "v1.6",
         "repo": "v_flakes",
         "type": "github"
@@ -8269,13 +8269,13 @@
       "locked": {
         "lastModified": 1794310702,
         "narHash": "sha256-fsVR6P+AkU6/WEtDwnXeqVwAznK5POIIIVTwJ/ab4xU=",
-        "owner": "valeratrades",
+        "owner": "EV-Main",
         "repo": "v_flakes",
         "rev": "7561678d58ece59c653c9bc8837b2508af1a8ef9",
         "type": "github"
       },
       "original": {
-        "owner": "valeratrades",
+        "owner": "EV-Main",
         "ref": "v1.6",
         "repo": "v_flakes",
         "type": "github"
@@ -8290,13 +8290,13 @@
       "locked": {
         "lastModified": 1780707186,
         "narHash": "sha256-toSS3oBXO3eajGUQXwaNsKimMJy2YALLXoOv7CPNb38=",
-        "owner": "valeratrades",
+        "owner": "EV-Main",
         "repo": "v_flakes",
         "rev": "d4737aa179386874334cb1b2b21f174d11957fc4",
         "type": "github"
       },
       "original": {
-        "owner": "valeratrades",
+        "owner": "EV-Main",
         "repo": "v_flakes",
         "rev": "d4737aa179386874334cb1b2b21f174d11957fc4",
         "type": "github"
@@ -8316,13 +8316,13 @@
       "locked": {
         "lastModified": 1794310702,
         "narHash": "sha256-fsVR6P+AkU6/WEtDwnXeqVwAznK5POIIIVTwJ/ab4xU=",
-        "owner": "valeratrades",
+        "owner": "EV-Main",
         "repo": "v_flakes",
         "rev": "7561678d58ece59c653c9bc8837b2508af1a8ef9",
         "type": "github"
       },
       "original": {
-        "owner": "valeratrades",
+        "owner": "EV-Main",
         "ref": "v1.6",
         "repo": "v_flakes",
         "type": "github"

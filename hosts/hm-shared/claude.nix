@@ -314,7 +314,7 @@ in
 			skill-creation = "0.3.0-alpha";
 			trading-data = "0.1";
 			tracey = "0.1";
-			v-flakes.path = "/home/v/s/v_flakes/docs/skill";
+			v-flakes.path = "/home/v/s/ev/v_flakes/docs/skill";
 		};
 	};
 

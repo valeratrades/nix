@@ -38,7 +38,7 @@ Absolutely everything else follows suit from this.
 detail level runs README < [ARCHITECTURE.md](#architecturemd) < [spec](#spec). README holds only what the **user** needs; low level code details in ARCHITECTURE.md are not great, in README worse.
 
 ### Readme Assets
-[readme_fw](/home/v/s/v_flakes/readme_fw/skill/SKILL.md#readme_fw)
+[readme_fw](/home/v/s/ev/v_flakes/readme_fw/skill/SKILL.md#readme_fw)
 
 ### ARCHITECTURE.md
 the most important file in the repo is [docs/ARCHITECTURE.md]. Every recurring contributor reads it in full, so every line is paid for many times over, - it must be as small and as informative as it can be. Ruthlessness here is required.

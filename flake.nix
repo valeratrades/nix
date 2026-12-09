@@ -20,7 +20,7 @@
 
     # Only for `rs.nightly_version` — the canonical nightly every repo of mine builds against,
     # re-exported here as DEFAULT_CARGO_NIGHTLY_VERSION so the cargo-scripts match the fleet.
-    v_flakes.url = "github:valeratrades/v_flakes?ref=v1.6";
+    v_flakes.url = "github:EV-Main/v_flakes?ref=v1.6";
 
     nixpkgs-unstable.url = "github:nixos/nixpkgs/nixos-unstable";
     nixpkgs-stable.url = "github:nixos/nixpkgs/nixos-24.11";
