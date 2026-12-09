@@ -50,4 +50,5 @@ else
 	end, 0)
 end
 
+vim.g.center_at = 1 / 3 -- where `zz` and vim's own centering put the cursor line, as a fraction of window height from the top; 1/2 is vim's, down to 1/4
 require("valera")

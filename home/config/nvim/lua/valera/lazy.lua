@@ -16,6 +16,7 @@ require("lazier").setup("valera.plugins", {
 			require("valera.shorthands")
 			require("valera.utils")
 			require("valera.remap")
+			require("valera.center")
 			require("valera.log")
 			require("valera.opts")
 			require("valera.lsp") -- sets vim.g.rustaceanvim, which must precede any plugin load
