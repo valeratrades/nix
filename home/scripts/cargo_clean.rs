@@ -77,7 +77,7 @@ fn run(job: &Job, tmp_min: u64) -> Result<(), String> {
     match job {
         Job::TargetDir(t) => remove(t).map_err(|e| format!("{}: {e}", t.display())),
         Job::Project(root) => {
-            if !Command::new("cargo").arg("clean").current_dir(root).status().is_ok_and(|s| s.success()) {
+            if !Command::new("cargo").arg("clean").env("RUSTC_WRAPPER", "").current_dir(root).status().is_ok_and(|s| s.success()) {
                 let target = root.join("target");
                 remove(&target).map_err(|e| format!("{}: {e}", target.display()))?;
                 eprintln!("cargo clean failed for {}; removed {} directly", root.display(), target.display());
