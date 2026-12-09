@@ -216,6 +216,7 @@ assign [app_id="com.ktechpit.whatsie"] 4
 assign [app_id="com.github.flxzt.rnote"] 9
 assign [app_id="com.obsproject.Studio"] 8
 for_window [app_id="ringboard-egui"] floating enable
+for_window [app_id="btm-float"] floating enable
 # doesn't work, as netrw sets the title as "nvim: [No name]"
 #assign [app_id="Alacritty" title="nvim: ~/Todo*$"] 4
 exec "~/.config/sway/restore_session.sh"
@@ -272,7 +273,7 @@ bindsym $mod+Shift+Mod1+9 exec $sway_root/scratchpad_move.sh 9
 # single hidden slot is the floating terminal; anything else parks on ws 0
 bindsym $mod+Shift+minus $scratch_forget, move container to workspace 0
 bindsym $mod+Mod1+minus $scratch_forget
-bindsym Ctrl+Shift+Escape exec alacritty --class btm-float -e btm -u; for_window [app_id="btm-float"] floating enable
+bindsym Ctrl+Shift+Escape exec flock -n $XDG_RUNTIME_DIR/btm-float.lock alacritty --class btm-float -e btm -u
 bindsym $mod+Mod1+t exec ~/s/help_scripts/theme_toggle.sh
 # Ctrl suffix because it will often be used after `Ctrl+l` in chrome.
 bindsym $mod+Ctrl+g exec tg $(wl-paste)
