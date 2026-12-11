@@ -653,7 +653,12 @@ in {
         (pkgs.writeShellScriptBin "code" ''exec ${lib.getExe pkgs.vscodium} "$@"'')
     
         gnuplot # plot functions for visual exploration (good for ones outside of 2d)
-        geogebra6 # interactive plotting/geometry
+        (geogebra6.overrideAttrs (old: { # interactive plotting/geometry
+          # no setting for the unsaved-changes prompt on close
+          postFixup = (old.postFixup or "") + ''
+            substituteInPlace $out/resources/app/main.js --replace-fail "if (!win.unsaved || !win.unsaved[0]) {" "if (true) {"
+          '';
+        }))
 
         ols
         magic-wormhole # transfer files easily between computers
