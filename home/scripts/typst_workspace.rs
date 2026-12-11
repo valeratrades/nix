@@ -371,6 +371,33 @@ fn leaf_ids(node: &Value, out: &mut Vec<i64>) {
 	}
 }
 
+/// `save_sessions` records a tmux session's typst_workspace for `restore_sessions` to rebuild it with the session, so a session holds at most one.
+fn one_per_session(pane: &std::ffi::OsStr) -> Result<()> {
+	let out = Command::new("tmux").args(["list-panes", "-s", "-F", "#{pane_id}", "-t"]).arg(pane).output().map_err(|e| miette!("failed to run tmux: {e}"))?;
+	if !out.status.success() {
+		return Err(miette!(help = String::from_utf8_lossy(&out.stderr).trim().to_owned(), "cannot list the panes of our tmux session"));
+	}
+	let ours: Vec<&[u8]> = out.stdout.split(|&b| b == b'\n').filter(|l| !l.is_empty()).collect();
+	for d in std::fs::read_dir("/proc").map_err(|e| miette!("/proc: {e}"))? {
+		let Ok(pid) = d.map_err(|e| miette!("/proc: {e}"))?.file_name().to_string_lossy().parse::<u64>() else { continue }; // not a process
+		let read = |f: &str| match std::fs::read(format!("/proc/{pid}/{f}")) {
+			Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None), // exited since listed
+			r => r.map(Some).map_err(|e| miette!("/proc/{pid}/{f}: {e}")),
+		};
+		let watch = b"typst#Watch()";
+		let Some(c) = read("cmdline")? else { continue };
+		if c.split(|&b| b == 0).next() != Some(b"fish") || !c.windows(watch.len()).any(|w| w == watch) {
+			continue;
+		}
+		let Some(environ) = read("environ")? else { continue };
+		if environ.split(|&b| b == 0).filter_map(|kv| kv.strip_prefix(b"TMUX_PANE=")).any(|p| ours.contains(&p)) {
+			let cwd = std::fs::read_link(format!("/proc/{pid}/cwd")).map_or_else(|e| format!("? ({e})"), |p| p.display().to_string()); // only feeds the message
+			return Err(miette!("this tmux session already runs a typst_workspace, in {cwd}; one per session"));
+		}
+	}
+	Ok(())
+}
+
 // --- config ------------------------------------------------------------------
 
 /// docs come back as sections in display order; the flat form is a single section
@@ -482,6 +509,9 @@ fn build(tab: Option<&str>) -> Result<()> {
 	}
 	let cwd = std::env::current_dir().map_err(|e| miette!("cannot read cwd: {e}"))?;
 	let (srcs, docs) = read_config(&cwd)?;
+	if let Some(pane) = std::env::var_os("TMUX_PANE") {
+		one_per_session(&pane)?;
+	}
 
 	// two runs' window watches would take each other's windows; the `--_place` child inherits it as stdin, holding it until the viewers are in
 	let lock_path = PathBuf::from(std::env::var_os("XDG_RUNTIME_DIR").ok_or_else(|| miette!("XDG_RUNTIME_DIR is unset"))?).join("typst_workspace.lock");
@@ -624,7 +654,7 @@ fn build(tab: Option<&str>) -> Result<()> {
 	let tab = srcs.focus + 1;
 	let srcs = srcs.files.iter().map(|s| sh_quote(s)).collect::<Vec<_>>().join(" ");
 	// lazier starts lazy.nvim after the first frame, so typst.vim isn't on rtp yet when `-c` runs
-	let e = Command::new("fish").arg("-c").arg(format!(r#"e -p {srcs} -c "'autocmd User VeryLazy ++once {watches}tabnext {tab}'""#)).exec(); // `e` evals its args, eating one layer of quotes
+	let e = Command::new("fish").env("TYPST_WORKSPACE", &ws_name).arg("-c").arg(format!(r#"e -p {srcs} -c "'autocmd User VeryLazy ++once {watches}tabnext {tab}'""#)).exec(); // `e` evals its args, eating one layer of quotes
 	Err(miette!("exec fish: {e}"))
 }
 

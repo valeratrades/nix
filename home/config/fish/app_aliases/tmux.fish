@@ -77,7 +77,7 @@ function tmux_new_session_base
 	# Source window
 	tmux new-session -d -s "$SESSION_NAME" -n "source"
 	if test $math_workspace = 1
-		tmux send-keys -t "$SESSION_NAME:source.0" 'typst_workspace' Enter
+		test $detach = 0; and tmux send-keys -t "$SESSION_NAME:source.0" 'typst_workspace' Enter # it lays out around its terminal's sway window, which a detached session lacks
 	else
 		tmux send-keys -t "$SESSION_NAME:source.0" 'nvim .' Enter
 	end
@@ -161,7 +161,8 @@ function tn
 	tmux attach-session -t "$session_name:source.0"
 end
 
-# Rebuilds the working set recorded by `save_sessions` (`tmux_sessions.tsv` + `claude_restore.tsv` + `typst_restore.tsv`).
+# Rebuilds the working set recorded by `save_sessions` (`tmux_sessions.tsv` + `claude_restore.tsv`).
+# A session recorded with a typst_workspace is rebuilt with it, in a terminal on its workspace; a session already live is left as is.
 # Idempotent: sessions and claudes already live are skipped, so reruns (e.g. home-manager restarting the unit) are safe.
 # `-r[<timeframe>]`: claudes whose turn the shutdown cut off are nudged on, or sent that prompt again when the turn got nowhere within the timeframe (see `save_sessions --interrupted`); live ones too, so it works after the boot unit already restored them.
 function restore_sessions
@@ -176,8 +177,7 @@ function restore_sessions
 	test -n "$state_home"; or set state_home "$HOME/.local/state"
 	set -l sf "$state_home/tmux_sessions.tsv"
 	set -l f "$state_home/claude_restore.tsv"
-	set -l tf "$state_home/typst_restore.tsv"
-	for x in $sf $f $tf
+	for x in $sf $f
 		if not test -f $x
 			echo "restore_sessions: nothing to restore, $x absent (only save_sessions writes it)" >&2
 			return 0
@@ -186,25 +186,35 @@ function restore_sessions
 
 	set -l fresh # sessions built by this run, whose empty `claude` window takes the first claude
 	set -l nvims # `source.0` panes of fresh sessions, where `tn` starts `nvim .`
+	set -l typst # `source.0` pane, workspace, dir per fresh session recorded with a typst_workspace
 	set -l failed 0
-	while read -l --delimiter \t name path
-		if test -z "$path"
-			echo "restore_sessions: malformed line in $sf: '$name	$path' (want '<session_name>	<session_path>')" >&2
+	while read -l --delimiter \t name path ws dir
+		if test -z "$path"; or test (count (string match -v -- '' $ws $dir)) = 1
+			echo "restore_sessions: malformed line in $sf: '$name	$path	$ws	$dir' (want '<session_name>	<session_path>	<typst_workspace>	<typst_dir>', the last two both empty without one)" >&2
 			set failed 1
 			continue
 		end
 		tmux has-session -t "=$name" 2>/dev/null; and continue
 		if set -q _flag_dry_run
-			echo "restore_sessions: would build $name at $path, and load its nvim session"
+			if test -n "$dir"
+				echo "restore_sessions: would build $name at $path, with typst_workspace in $dir as a tab on workspace $ws"
+			else
+				echo "restore_sessions: would build $name at $path, and load its nvim session"
+			end
 			set -a fresh $name
 			continue
+		end
+		if test -n "$dir"; and not test -d $dir
+			echo "restore_sessions: $name — typst_workspace dir $dir no longer a directory, session built without it" >&2
+			set failed 1
+			set dir
 		end
 		if not test -d $path
 			echo "restore_sessions: skipping session $name — $path no longer a directory" >&2
 			set failed 1
 			continue
 		end
-		set -l built (cs -t -d $path)
+		set -l built (cs -t -d (test -n "$dir"; and echo -m) $path)
 		if test $status != 0
 			echo "restore_sessions: cs -t -d $path failed: $built" >&2
 			set failed 1
@@ -216,43 +226,34 @@ function restore_sessions
 			continue
 		end
 		set -a fresh $name
-		set -a nvims (tmux display-message -p -t "=$name:source.0" '#{pane_id}')
+		set -l source (tmux display-message -p -t "=$name:source.0" '#{pane_id}')
+		if test -n "$dir"
+			set -a typst $source $ws $dir
+		else
+			set -a nvims $source
+		end
 		echo "restore_sessions: built $name at $path"
 	end <$sf
 
-	set -l typst # pane (empty outside tmux), workspace, dir per typst_workspace setup to reopen
-	set -l live_typst (for p in (pgrep -x fish); string match -q '*typst#Watch()*' -- (cat /proc/$p/cmdline 2>/dev/null | string split0); and readlink /proc/$p/cwd 2>/dev/null; end) # stderr: exited since listed, so not live
-	while read -l --delimiter \t ws session at dir
-		if test -z "$ws"; or test -z "$dir"; or test (count (string match -v -- '' $session $at)) = 1
-			echo "restore_sessions: malformed line in $tf: '$ws	$session	$at	$dir' (want '<workspace>	<session_name>	<window.pane>	<dir>', session and pane both empty outside tmux)" >&2
+	for i in (seq 1 3 (count $typst)) # started right away, as they take a while: each holds a lock until its viewers are placed
+		set -l pane $typst[$i]
+		set -l ws $typst[(math $i + 1)]
+		set -l dir $typst[(math $i + 2)]
+		swaymsg exec "alacritty -e tmux attach -t $pane" >/dev/null # typst_workspace lays out around the sway window of its pane's client
+		set -l waited 0
+		while test -z "$(tmux list-clients -t $pane -F '#{client_pid}')"
+			test $waited -ge 40; and break
+			sleep 0.5
+			set waited (math $waited + 1)
+		end
+		if test $waited -ge 40
+			echo "restore_sessions: $pane — no terminal attached, typst_workspace in $dir not reopened" >&2
 			set failed 1
 			continue
 		end
-		if contains -- $dir $live_typst
-			echo "restore_sessions: typst_workspace in $dir already live, skipping"
-			continue
-		end
-		if set -q _flag_dry_run
-			echo "restore_sessions: would reopen typst_workspace in $dir as a tab on workspace $ws"(test -n "$session"; and echo " from $session:$at")
-			continue
-		end
-		if not test -d $dir
-			echo "restore_sessions: skipping typst_workspace — $dir no longer a directory" >&2
-			set failed 1
-			continue
-		end
-		set -l pane
-		if test -n "$session"
-			set pane (tmux display-message -p -t "=$session:$at" '#{pane_id}' 2>&1)
-			if test $status != 0
-				echo "restore_sessions: typst_workspace in $dir — no pane $session:$at: $pane" >&2
-				set failed 1
-				continue
-			end
-		end
-		set -a typst "$pane" $ws $dir
-	end <$tf
-	set -l typst_panes $typst[(seq 1 3 (count $typst))]
+		tmux send-keys -t $pane "cd "(string escape -- $dir)"; and typst_workspace --tab "(string escape -- $ws) Enter
+		echo "restore_sessions: workspace $ws ← typst_workspace in $dir"
+	end
 
 	set -l live
 	set -l live_panes
@@ -479,66 +480,12 @@ function restore_sessions
 			set failed 1
 			continue
 		end
-		if contains -- $pane $typst_panes # typst_workspace takes the pane over
-			timeout 5 nvim --server $sock --remote-send '<Cmd>qa<CR>' # `<Cmd>`, as typed keys go through the user's mappings; one that does not quit is reported below
-			continue
-		end
 		if not timeout 5 nvim --server $sock --remote-send '<Cmd>Persisted load<CR><Cmd>Persisted start<CR>' # what `<space>sel` runs
 			echo "restore_sessions: $pane — nvim took no keys, its session not loaded" >&2
 			set failed 1
 			continue
 		end
 		echo "restore_sessions: $pane ← nvim session"
-	end
-
-	# one at a time, in recorded order: each joins its workspace as the last tab, seeing the ones before it
-	for i in (seq 1 3 (count $typst))
-		set -l pane $typst[$i]
-		set -l ws $typst[(math $i + 1)]
-		set -l dir $typst[(math $i + 2)]
-		set -l open "cd "(string escape -- $dir)"; and typst_workspace --tab "(string escape -- $ws)
-		set -l term $open
-		if test -n "$pane"
-			set -l waited 0
-			while test (tmux display-message -p -t $pane '#{pane_current_command}') != fish
-				test $waited -ge 20; and break
-				sleep 0.5
-				set waited (math $waited + 1)
-			end
-			if test $waited -ge 20
-				echo "restore_sessions: $pane — still running "(tmux display-message -p -t $pane '#{pane_current_command}')", typst_workspace in $dir not reopened" >&2
-				set failed 1
-				continue
-			end
-			set term "tmux attach -t $pane" # typst_workspace finds its sway window through the pane's client
-		end
-		swaymsg exec "alacritty -e fish -C '"(string replace -a "'" "'\\''" -- $term)"'" >/dev/null
-		if test -n "$pane"
-			set -l waited 0
-			while test -z "$(tmux list-clients -t $pane -F '#{client_pid}')"
-				test $waited -ge 40; and break
-				sleep 0.5
-				set waited (math $waited + 1)
-			end
-			if test $waited -ge 40
-				echo "restore_sessions: $pane — no terminal attached, typst_workspace in $dir not reopened" >&2
-				set failed 1
-				continue
-			end
-			tmux send-keys -t $pane $open Enter
-		end
-		set -l waited 0
-		while not contains -- $dir (for p in (pgrep -x fish); string match -q '*typst#Watch()*' -- (cat /proc/$p/cmdline 2>/dev/null | string split0); and readlink /proc/$p/cwd 2>/dev/null; end) # done once it execs into its nvim; a previous one's viewers still being placed holds it up
-			test $waited -ge 600; and break
-			sleep 0.5
-			set waited (math $waited + 1)
-		end
-		if test $waited -ge 600
-			echo "restore_sessions: typst_workspace in $dir never came up; its terminal on workspace $ws says why" >&2
-			set failed 1
-			continue
-		end
-		echo "restore_sessions: workspace $ws ← typst_workspace in $dir"
 	end
 
 	for id in $typed # until then this unit reads as done, and `save_sessions` records the working set without them
