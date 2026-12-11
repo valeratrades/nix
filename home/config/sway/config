@@ -53,7 +53,6 @@ bindgesture hold nop
 # Recovery: 3-finger swipe up on touchpad re-enables (kb itself can't be used while disabled).
 bindsym $mod+Shift+backslash input type:keyboard events disabled; exec notify-send "Keyboard disabled" "3-finger swipe up on touchpad to re-enable"
 bindsym $mod+backslash input type:keyboard events enabled
-bindsym $mod+Shift+Y exec ~/.config/sway/show_mod_binds.sh
 bindgesture swipe:3:up input type:keyboard events enabled
 
 # # Autostart
@@ -302,7 +301,7 @@ bindsym $mod+Ctrl+Shift+p exec ${NIXOS_CONFIG}/home/scripts/clipboard_to_keystro
 exec_always sleep 3 && todo do continue_ongoing
 
 #bindcode $mod+34 exec ~/.configlsway/toggle_screen.sh
-bindcode $mod+34 output eDP-1 dpms on, output eDP-2 dpms on
+bindcode $mod+34 exec ~/.config/sway/show_mod_binds.sh
 bindcode $mod+Shift+34 output eDP-1 dpms off, output eDP-2 dpms off
 #bindcode $mod+Control+34 exec ~/.config/sway/toggle_screen.sh DP-1
 
