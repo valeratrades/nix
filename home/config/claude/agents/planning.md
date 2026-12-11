@@ -1,5 +1,5 @@
 ---
-name: planner
+name: planning
 description: Implementation agent that starts in plan mode. Writes the plan and presents it for acceptance; implementation follows after the plan is accepted.
 model: opus
 permissionMode: plan
