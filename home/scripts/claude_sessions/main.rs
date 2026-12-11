@@ -260,6 +260,24 @@ struct Sessions {
     entries: Vec<SessionEntry>,
     view: View,
     markup: bool,
+    /// target_id of the window I'm in, marked on its row
+    current: Option<String>,
+}
+
+const CURRENT_MARK: &str = " ○";
+
+/// The window of the tmux client typed into last.
+fn current_target() -> Option<String> {
+    let out = Command::new("tmux")
+        .args(["list-clients", "-F", "#{client_activity}\t#{session_id}:#{window_id}"])
+        .output()
+        .expect("tmux is installed");
+    String::from_utf8(out.stdout) // no server or no clients: empty, so None
+        .expect("tmux prints utf-8")
+        .lines()
+        .map(|l| l.split_once('\t').expect("the format has a tab"))
+        .max_by_key(|(t, _)| t.parse::<u64>().expect("client_activity is epoch seconds"))
+        .map(|(_, id)| id.to_string())
 }
 
 impl Sessions {
@@ -268,11 +286,16 @@ impl Sessions {
             entries: Vec::new(),
             view,
             markup,
+            current: current_target(),
         }
     }
 
     fn add(&mut self, entry: SessionEntry) {
         self.entries.push(entry);
+    }
+
+    fn is_current(&self, e: &SessionEntry) -> bool {
+        self.current.as_deref() == Some(e.target_id.as_str())
     }
 
     fn sort(&mut self) {
@@ -297,7 +320,8 @@ impl fmt::Display for Sessions {
                 } else {
                     e.name.len() + 1 + e.window_index.to_string().len() // +1 for ":"
                 };
-                if self.view == View::Compact {
+                let mark = if self.is_current(e) { CURRENT_MARK.chars().count() } else { 0 };
+                mark + if self.view == View::Compact {
                     base_name_len
                 } else {
                     // Include summary in length calculation
@@ -352,7 +376,7 @@ impl fmt::Display for Sessions {
             }
 
             // Build the name with window index (non-compact) and optional summary
-            let display_name = if self.view == View::Compact {
+            let mut display_name = if self.view == View::Compact {
                 entry.name.clone()
             } else {
                 let name_with_index = format!("{}:{}", entry.name, entry.window_index);
@@ -361,6 +385,9 @@ impl fmt::Display for Sessions {
                     None => name_with_index,
                 }
             };
+            if self.is_current(entry) {
+                display_name.push_str(CURRENT_MARK);
+            }
 
             // Pad state string manually since colored strings mess up format width.
             // Pad to VISIBLE width first; coloring (ANSI or Pango span) is applied
