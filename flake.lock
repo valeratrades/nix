@@ -8334,11 +8334,11 @@
         "v_flakes": "v_flakes_19"
       },
       "locked": {
-        "lastModified": 1797008071,
-        "narHash": "sha256-Xxg2IY8fzlRzGAiO6s7MCNiqwp6RgBrkkSO2D3FdOCg=",
+        "lastModified": 1797010639,
+        "narHash": "sha256-w425DZs8UKxNd9XAqq36pV30CWW2G9E3CEGF4xq24Xk=",
         "owner": "valeratrades",
         "repo": "wallpaper_carousel",
-        "rev": "85cbce6eb2d6ddae23b3cf36c5d56e83e4637efe",
+        "rev": "209fc77b252d1a2fd9b1ccd05cc400948721f2fb",
         "type": "github"
       },
       "original": {
