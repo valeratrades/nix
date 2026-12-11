@@ -4,7 +4,7 @@ free while its screen and every bit of in-process state stay as they were (claud
 home/scripts/claude_sessions/README.md "Dormancy").
 
 The Ink renderer module (TUI only, loaded at start-up) gives up its license header to import claude-dormant.mjs. Same-length
-overwrite, so Bun's compiled-ELF trailer offsets stay valid; takes effect only through detach-claude-bytecode.py.
+overwrite, so Bun's compiled-ELF trailer offsets stay valid; takes effect only through rebuild-claude.py.
 
 Usage: patch-claude-dormant.py <binary> <claude-dormant.mjs>
 Invoked from: hosts/v-laptop/patched-claude-code.nix (overrideAttrs.postFixup).

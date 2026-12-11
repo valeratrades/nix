@@ -6,7 +6,7 @@ contended start); each miss restarts without Code Mode, and a Code Mode session 
 opt-in itself, the caveats consent, and the structural checks (runtime, bash, entrypoint, unattended, tools, engine).
 
 Same-length overwrites so Bun's compiled-ELF trailer offsets stay valid; take effect only through
-detach-claude-bytecode.py. Anchors are verbatim from claude-code 2.1.337; minified names churn every release.
+rebuild-claude.py. Anchors are verbatim from claude-code 2.1.337; minified names churn every release.
 
 Invoked from: hosts/v-laptop/patched-claude-code.nix (overrideAttrs.postFixup).
 """

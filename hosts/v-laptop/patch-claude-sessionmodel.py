@@ -13,7 +13,7 @@
    apply_flag_settings re-read that follows picks the window up for this session only.
 
 Same-length overwrite (padded with spaces) so Bun's compiled-ELF trailer offsets stay valid;
-takes effect only through detach-claude-bytecode.py. Anchors are verbatim from claude-code
+takes effect only through rebuild-claude.py. Anchors are verbatim from claude-code
 2.1.337; minified names churn every release.
 
 Invoked from: hosts/v-laptop/patched-claude-code.nix (overrideAttrs.postFixup).

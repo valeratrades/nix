@@ -17,7 +17,7 @@ minified internals it needs resolved to their chunk + export name, and splices i
 4. the limit-hit notice: opens the menu on every hit, not only where it would offer an upgrade.
 
 Same-length overwrites: each license header absorbs the growth, paid for in the menu by its own analytics calls and in
-the command list module by dead stub commands; take effect only through detach-claude-bytecode.py. Anchors are verbatim
+the command list module by dead stub commands; take effect only through rebuild-claude.py. Anchors are verbatim
 from claude-code 2.1.337; minified names churn every release.
 
 Usage: patch-claude-accounts.py <binary> <claude-accounts.mjs template> <output .mjs path>
@@ -80,7 +80,7 @@ def die(msg: str) -> None:
 		"\n"
 		"  Upstream has likely changed the minified code or its variable names.\n"
 		f"  1. Edit {THIS_FILE}\n"
-		"  2. Dump the module sources (see detach-claude-bytecode.py for the graph layout) and\n"
+		"  2. Dump the module sources (see rebuild-claude.py for the graph layout) and\n"
 		"     re-derive the anchor from the rate-limit menu (tengu_rate_limit_options_menu_shown)\n"
 		"     or the internal's body.\n"
 		"================================================================================\n"

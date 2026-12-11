@@ -9,7 +9,7 @@ pausable timer whenever `Ao` (upstream's "calls waiting to run" list) is non-emp
 The script's own work keeps the cap.
 
 Same-length overwrite (padded with spaces) so Bun's compiled-ELF trailer offsets stay valid;
-takes effect only through detach-claude-bytecode.py. Anchor verbatim from claude-code
+takes effect only through rebuild-claude.py. Anchor verbatim from claude-code
 2.1.337; minified names churn every release.
 
 Invoked from: hosts/v-laptop/patched-claude-code.nix (overrideAttrs.postFixup).

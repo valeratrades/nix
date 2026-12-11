@@ -10,7 +10,6 @@
 claude-code.overrideAttrs (old: {
 	nativeBuildInputs = (old.nativeBuildInputs or [ ]) ++ [ pkgs.makeWrapper ];
 	postFixup = (old.postFixup or "") + ''
-		cp "$out/bin/.claude-unwrapped" "$TMPDIR/claude-unpatched"
 		${pkgs.python3}/bin/python3 ${./strip-claude-reminders.py} "$out/bin/.claude-unwrapped"
 		${pkgs.python3}/bin/python3 ${./patch-claude-altexit.py} "$out/bin/.claude-unwrapped"
 		${pkgs.python3}/bin/python3 ${./patch-claude-queuejoin.py} "$out/bin/.claude-unwrapped"
@@ -23,10 +22,11 @@ claude-code.overrideAttrs (old: {
 		${pkgs.python3}/bin/python3 ${./patch-claude-nocompactoffer.py} "$out/bin/.claude-unwrapped"
 		${pkgs.python3}/bin/python3 ${./patch-claude-codemodegate.py} "$out/bin/.claude-unwrapped"
 		${pkgs.python3}/bin/python3 ${./patch-claude-promptwait.py} "$out/bin/.claude-unwrapped"
+		${pkgs.python3}/bin/python3 ${./patch-claude-plugininstallask.py} "$out/bin/.claude-unwrapped"
 		${pkgs.python3}/bin/python3 ${./patch-claude-dormant.py} "$out/bin/.claude-unwrapped" ${./claude-dormant.mjs}
 		mkdir -p "$out/lib"
 		${pkgs.python3}/bin/python3 ${./patch-claude-accounts.py} "$out/bin/.claude-unwrapped" ${pkgs.replaceVars ./claude-accounts.mjs { ask_llm = "${ask_llm}/bin/ask_llm"; auto_accounts = builtins.toJSON autoAccounts; }} "$out/lib/claude-accounts.mjs"
-		${pkgs.python3}/bin/python3 ${./detach-claude-bytecode.py} "$TMPDIR/claude-unpatched" "$out/bin/.claude-unwrapped"
+		PATH="${pkgs.util-linux}/bin:${pkgs.coreutils}/bin:$PATH" ${pkgs.python3}/bin/python3 ${./rebuild-claude.py} "${claude-code}/bin/.claude-unwrapped" "$out/bin/.claude-unwrapped" ${./rebuild-claude.mjs}
 		# every workspace trusted, nested repos included (they stopped inheriting trust from `/`)
 		wrapProgram "$out/bin/claude" --set CLAUDE_CODE_SANDBOXED 1 --set DISABLE_AUTOUPDATER 1
 	'';
