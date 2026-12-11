@@ -29,7 +29,6 @@
         readme = v_flakes.readme-fw {
           inherit pkgs pname;
           defaults = true;
-          lastSupportedVersion = "";
           rootDir = ./.;
           badges = [ "loc" ];
         };

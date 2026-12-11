@@ -116,18 +116,12 @@ fn get_github_name() -> String {
     })
 }
 
-fn get_rustc_version() -> String {
-    run_fun!(rustc -V | sed -E "s/rustc ([0-9]+\\.[0-9]+).*/\\1/")
-        .unwrap_or_else(|_| "1.75".to_string())
-}
-
 fn get_nightly_date() -> String {
     let yesterday = Utc::now() - Duration::days(1);
     format!("nightly-{}", yesterday.format("%Y-%m-%d"))
 }
 
 fn replace_placeholders(dir: &PathBuf, project_name: &str) {
-    let rustc_version = get_rustc_version();
     let nightly_date = get_nightly_date();
     let github_user = get_github_user();
 
@@ -153,7 +147,6 @@ fn replace_placeholders(dir: &PathBuf, project_name: &str) {
         if let Ok(content) = fs::read_to_string(&file_path) {
             let new_content = content
                 .replace("PROJECT_NAME_PLACEHOLDER", project_name)
-                .replace("RUSTC_CURRENT_VERSION", &rustc_version)
                 .replace("CURRENT_NIGHTLY_BY_DATE", &nightly_date)
                 .replace("GITHUB_USER", &github_user);
 
@@ -409,8 +402,8 @@ components = ["rustc-codegen-cranelift-preview"]"#,
     // Create lib.rs
     fs::write("src/lib.rs", "")?;
 
-    setup_cachix();
     shared_after(name, lang)?;
+    setup_cachix();
 
     Ok(())
 }

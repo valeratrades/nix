@@ -32,7 +32,6 @@
           rs = { inherit rust; };
           langs = [ "py" ];
           enable = true;
-          lastSupportedVersion = "python-${py.python.pythonVersion}";
           jobs.default = true;
           gitignore.extra = "*.egg-info/";
           publishCachix = "valeratrades";
@@ -40,7 +39,7 @@
         readme = v_flakes.readme-fw {
           inherit pkgs pname;
           defaults = true;
-          lastSupportedVersion = "python-${py.python.pythonVersion}";
+          oldestSupportedVersion = "python-${py.python.pythonVersion}";
           rootDir = ./.;
           repo = "GITHUB_USER/PROJECT_NAME_PLACEHOLDER";
           badges = [ "msrv" "loc" "ci" ];

@@ -21,19 +21,18 @@
         rust = v_flakes.rs.default_nightly system;
         pre-commit-check = pre-commit-hooks.lib.${system}.run (v_flakes.files.preCommit { inherit pkgs; });
         stdenv = pkgs.stdenvAdapters.useMoldLinker pkgs.stdenv;
+        oldestSupportedVersion = "CURRENT_NIGHTLY_BY_DATE";
 
         rs = v_flakes.rs { inherit pkgs rust; tracey = true; };
         github = v_flakes.github {
-          inherit pkgs pname rs;
+          inherit pkgs pname rs oldestSupportedVersion;
           enable = true;
-          lastSupportedVersion = "CURRENT_NIGHTLY_BY_DATE";
           jobs.default = true;
           publishCachix = "valeratrades";
         };
         readme = v_flakes.readme-fw {
-          inherit pkgs pname;
+          inherit pkgs pname oldestSupportedVersion;
           defaults = true;
-          lastSupportedVersion = "nightly-RUSTC_CURRENT_VERSION";
           rootDir = ./.;
           badges = [ "msrv" "crates_io" "docs_rs" "loc" "size" "ci" ];
         };
@@ -42,8 +41,9 @@
       {
         packages =
           let
-            rustc = rust;
-            cargo = rust;
+            build_rust = v_flakes.rs.build_nightly system;
+            rustc = build_rust;
+            cargo = build_rust;
             rustPlatform = pkgs.makeRustPlatform {
               inherit rustc cargo stdenv;
             };
