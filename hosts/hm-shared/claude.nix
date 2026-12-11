@@ -18,10 +18,6 @@ let
 
 	plugins = {
 		marketplaces = {
-			claude-code-plugins = {
-				repo = "anthropics/claude-code";
-				pluginsSubdir = "plugins";
-			};
 			claude-plugins-official = {
 				repo = "anthropics/claude-plugins-official";
 				pluginsSubdir = "plugins";
@@ -50,22 +46,18 @@ let
 				repo = "valeratrades/ponytail";
 				pluginSrc = ".";
 			};
-			# Fork of `plugins/plugin-dev` from the claude-code-plugins marketplace, vendored into
-			# its own repo (upstream is the whole 51M CLI repo, so a GitHub fork isn't worth it).
-			# Only plugin-dev diverges; the other claude-code-plugins entries stay on upstream.
-			# Cost: the 6 skills we don't touch are frozen at the vendored commit — see FORK.md
-			# in the fork for the upstream-diff command.
+			# Vendored fork of plugin-dev (upstream now lives in claude-plugins-official); the skills we
+			# don't touch are frozen at the vendored commit, see FORK.md in the fork.
 			plugin-dev-fork = {
 				repo = "valeratrades/plugin-dev";
 				pluginSrc = ".";
 			};
 		};
 		enabled = {
-			"code-review@claude-code-plugins" = true;
-			"feature-dev@claude-code-plugins" = true;
+			"code-review@claude-plugins-official" = true;
+			"feature-dev@claude-plugins-official" = true;
 			"figma@claude-plugins-official" = true;
-			# Marketplace plugin is named `frontend-design`, not `frontend-dev` (no such id exists).
-			"frontend-design@claude-code-plugins" = true;
+			"frontend-design@claude-plugins-official" = true;
 			"plugin-dev@plugin-dev-fork" = true;
 			"codex@codex-plugin-cc" = true;
 			"mattpocock-skills@mattpocock-skills" = false;
@@ -123,14 +115,14 @@ let
 		higgsfield = { type = "http"; url = "https://mcp.higgsfield.ai/mcp"; };
 		service-arb = { type = "http"; url = "https://sa.evinvest.ltd/mcp"; };
 		cloudflare-api = cloudflare "https://mcp.cloudflare.com/mcp";
-		cloudflare-bindings = cloudflare "https://bindings.mcp.cloudflare.com/mcp";
-		cloudflare-builds = cloudflare "https://builds.mcp.cloudflare.com/mcp";
-		cloudflare-observability = cloudflare "https://observability.mcp.cloudflare.com/mcp";
 		chrome-devtools = {
 			type = "stdio";
-			command = "npx";
-			args = [ "-y" "--prefer-offline" "chrome-devtools-mcp@1.14.0" "--headless" "--isolated" "--executablePath=${pkgs.google-chrome}/bin/google-chrome-stable" "--no-usage-statistics" ]; # not the daily Chrome: driving it, `new_page` pops windows on my screen. Not `@latest`: resolving it took 20 s of cpu per session start, of the 30 s connect timeout
-			env = { };
+			command = "${pkgs.nodejs}/bin/node"; # npx spent ~1s resolving the package on every session start
+			args = [ "${pkgs.fetchzip {
+				url = "https://registry.npmjs.org/chrome-devtools-mcp/-/chrome-devtools-mcp-1.14.0.tgz";
+				hash = "sha256-jU9sKhQe+IUj/2HhXMMuwWSJFZ4IeesfP57Ke44bG4c=";
+			}}/out/Default/gen/src/bin/chrome-devtools-mcp.js" "--headless" "--isolated" "--executablePath=${pkgs.google-chrome}/bin/google-chrome-stable" "--no-usage-statistics" ]; # not the daily Chrome: driving it, `new_page` pops windows on my screen
+			env.CHROME_DEVTOOLS_MCP_NO_UPDATE_CHECKS = "1"; # a registry round-trip per session start
 		};
 		# never connects, so each session carries a 30s connect timeout; also dropped from ~/.claude.json by hand (this merge only adds)
 		#fathom = {
