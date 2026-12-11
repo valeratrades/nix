@@ -264,7 +264,7 @@ struct Sessions {
     current: Option<String>,
 }
 
-const CURRENT_MARK: &str = " ○";
+const CURRENT_MARK: &str = " ●";
 
 /// The window of the tmux client typed into last.
 fn current_target() -> Option<String> {
@@ -376,7 +376,7 @@ impl fmt::Display for Sessions {
             }
 
             // Build the name with window index (non-compact) and optional summary
-            let mut display_name = if self.view == View::Compact {
+            let display_name = if self.view == View::Compact {
                 entry.name.clone()
             } else {
                 let name_with_index = format!("{}:{}", entry.name, entry.window_index);
@@ -385,9 +385,7 @@ impl fmt::Display for Sessions {
                     None => name_with_index,
                 }
             };
-            if self.is_current(entry) {
-                display_name.push_str(CURRENT_MARK);
-            }
+            let mark = if self.is_current(entry) { CURRENT_MARK } else { "" };
 
             // Pad state string manually since colored strings mess up format width.
             // Pad to VISIBLE width first; coloring (ANSI or Pango span) is applied
@@ -424,7 +422,8 @@ impl fmt::Display for Sessions {
             // The name column is likewise padded to visible width before any
             // escaping — Pango escaping changes byte length but not glyph count,
             // so escaping after padding keeps the columns aligned.
-            let padded_name = format!("{:width$}", display_name, width = max_name_len);
+            let padded_name = format!("{:width$}", display_name, width = max_name_len - mark.chars().count());
+            let name_pad = &padded_name[display_name.len()..];
 
             // Trailing per-state content (todo / draft / question), if any.
             let trailing = if self.view != View::Full {
@@ -522,7 +521,15 @@ impl fmt::Display for Sessions {
                 write!(
                     f,
                     "{}  {}{}",
-                    pango_escape(&padded_name),
+                    format!(
+                        "{}{}{name_pad}",
+                        pango_escape(&display_name),
+                        if mark.is_empty() {
+                            String::new()
+                        } else {
+                            format!("<span foreground=\"{COLOR_INFO_NEGATIVE}\">{mark}</span>")
+                        }
+                    ),
                     votes_prefix,
                     state_cell
                 )?;
@@ -559,7 +566,7 @@ impl fmt::Display for Sessions {
                     ClaudeState::Error | ClaudeState::Interrupted => padded_state.red(),
                     ClaudeState::Limit | ClaudeState::Input => padded_state.white(),
                 };
-                write!(f, "{}  {}{}", padded_name, votes_prefix, colored_state)?;
+                write!(f, "{display_name}{}{name_pad}  {}{}", mark.white(), votes_prefix, colored_state)?;
                 if let Some(c) = &padded_context {
                     write!(f, "  {}", c.dimmed())?;
                 }
