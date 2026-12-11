@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""`/model` and `/effort` switch the current session only, never the saved default in settings.json.
+"""`/model`, `/effort` and `/autocompact` switch the current session only, never the saved default in settings.json.
 
 1. Picker Enter. It called onSetDefault before applying the pick; now it applies only,
    same as the picker's built-in `s` (use this session only). Covers both pickers that
@@ -7,6 +7,10 @@
 
 2. Inline `/model <name>`. Persisting was gated on the session being interactive; the gate
    is pinned to false.
+
+3. `/autocompact`. Its userSettings writes are dropped; the per-session window layer upstream keeps
+   for hosted sessions (`auto_compact_windows`) now records without a metadata sink, so the
+   apply_flag_settings re-read that follows picks the window up for this session only.
 
 Same-length overwrite (padded with spaces) so Bun's compiled-ELF trailer offsets stay valid;
 takes effect only through detach-claude-bytecode.py. Anchors are verbatim from claude-code
@@ -43,6 +47,24 @@ PATCHES = [
 		b'c=await M(e,t,f,(u)=>',
 		b'c=await M(e,t,0,(u)=>',
 	),
+	(
+		"/autocompact <size> writer",
+		"grep -ao '.\\{0,80\\}await [A-Za-z0-9_$]*(\"userSettings\",[A-Za-z0-9_$]*([A-Za-z0-9_$.]*,{autoCompactWindow:'",
+		b'{error:_}=await Rr("userSettings",H9a(o.loopModel,{autoCompactWindow:d},{autoCompactWindow:c}),void 0,o.storageV5);',
+		b'{error:_}={};',
+	),
+	(
+		"/autocompact auto all|auto model|keep all writer",
+		"grep -ao '.\\{0,80\\}await [A-Za-z0-9_$]*(\"userSettings\",{modelSettings:Object.fromEntries('",
+		b'let{error:_}=await Rr("userSettings",{modelSettings:Object.fromEntries(d.map(([s,m])=>[s,{autoCompactWindow:m}]))},void 0,o.storageV5);',
+		b'let{error:_}={};',
+	),
+	(
+		"session window layer without a sink",
+		"grep -ao 'function [A-Za-z0-9_$]*([A-Za-z0-9_$,]*){let [A-Za-z0-9_$]*=[A-Za-z0-9_$]*.peek([A-Za-z0-9_$]*());if([A-Za-z0-9_$]*?.sink===void 0'",
+		b'function awa(e,o){let s=OSe.peek(N());if(s?.sink===void 0||Object.hasOwn(Object.prototype,e))return;try{s.windows={...s.windows,[e]:o},s.sink.notifyInternalMetadataChanged(',
+		b'function awa(e,o){let s=OSe.of(N());if(Object.hasOwn(Object.prototype,e))return;try{s.windows={...s.windows,[e]:o},s.sink?.notifyInternalMetadataChanged(',
+	),
 ]
 
 
@@ -59,7 +81,7 @@ def die(name: str, hint: str, msg: str) -> None:
 		f"  2. Locate the new spelling in bin/.claude-unwrapped:\n"
 		f"       {hint} <binary>\n"
 		"  3. Update the anchor/replacement (same-length overwrite), or drop the entry if\n"
-		"     upstream made /model or /effort session-scoped by default.\n"
+		"     upstream made /model, /effort or /autocompact session-scoped by default.\n"
 		"================================================================================\n"
 	)
 	sys.exit(1)
