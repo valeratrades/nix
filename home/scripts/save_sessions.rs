@@ -265,10 +265,11 @@ fn typst_setups() -> Result<HashMap<String, (String, String)>, Error> {
             println!("- WARN typst_workspace in {cwd} runs outside tmux, so it is not recorded");
             continue;
         };
-        let ws = env("TYPST_WORKSPACE").unwrap_or_else(|| panic!("pid {pid}: typst_workspace execs its fish with TYPST_WORKSPACE set"));
         let socket = tmux.split(',').next().expect("split yields at least one piece");
-        let session = run(Command::new("tmux").args(["-S", socket, "display-message", "-p", "-t", &pane, "#{session_name}"]))?.trim_end().to_owned();
-        found.entry(session).or_default().push((ws, cwd));
+        let info = run(Command::new("tmux").args(["-S", socket, "display-message", "-p", "-t", &pane, "#{session_name}\t#{@typst_workspace}"]))?;
+        let (session, ws) = info.trim_end_matches('\n').split_once('\t').expect("format string has two fields");
+        assert!(!ws.is_empty(), "{session}: typst_workspace sets @typst_workspace on its session before it execs");
+        found.entry(session.to_owned()).or_default().push((ws.to_owned(), cwd));
     }
     Ok(found
         .into_iter()

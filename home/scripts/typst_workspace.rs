@@ -529,6 +529,13 @@ fn build(tab: Option<&str>) -> Result<()> {
 	let root = tree()?;
 	let (term, ws) = locate(&root, None, &pids).ok_or_else(no_term)?;
 	let ws_name = ws["name"].as_str().unwrap_or("?").to_owned();
+	if let Some(pane) = std::env::var_os("TMUX_PANE") {
+		// where `save_sessions` records it; `sway_mv` keeps it current
+		let out = Command::new("tmux").args(["set-option", "-t"]).arg(pane).args(["@typst_workspace", &ws_name]).output().map_err(|e| miette!("failed to run tmux: {e}"))?;
+		if !out.status.success() {
+			return Err(miette!(help = String::from_utf8_lossy(&out.stderr).trim().to_owned(), "cannot record the workspace on our tmux session"));
+		}
+	}
 
 	let own = own_tab(ws, term);
 	let mut others = Vec::new();
@@ -654,7 +661,7 @@ fn build(tab: Option<&str>) -> Result<()> {
 	let tab = srcs.focus + 1;
 	let srcs = srcs.files.iter().map(|s| sh_quote(s)).collect::<Vec<_>>().join(" ");
 	// lazier starts lazy.nvim after the first frame, so typst.vim isn't on rtp yet when `-c` runs
-	let e = Command::new("fish").env("TYPST_WORKSPACE", &ws_name).arg("-c").arg(format!(r#"e -p {srcs} -c "'autocmd User VeryLazy ++once {watches}tabnext {tab}'""#)).exec(); // `e` evals its args, eating one layer of quotes
+	let e = Command::new("fish").arg("-c").arg(format!(r#"e -p {srcs} -c "'autocmd User VeryLazy ++once {watches}tabnext {tab}'""#)).exec(); // `e` evals its args, eating one layer of quotes
 	Err(miette!("exec fish: {e}"))
 }
 

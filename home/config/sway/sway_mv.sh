@@ -56,3 +56,13 @@ swaps=$(swaymsg -t get_tree | jq -r --argjson c "$tab" --argjson k "$land" '
 	| if $k < $p then [range($p - 1; $k - 1; -1)] else [range($p + 1; $k + 1)] end
 	| map("[con_id=\($c)] swap container with con_id \($ids[.]); ") | add // ""')
 swaymsg "$swaps[con_id=$leaf] focus" >/dev/null
+
+# a typst_workspace's tmux session records the workspace its layout lives on, for restore_sessions
+moved=$(swaymsg -t get_tree | jq --argjson c "$tab" 'first(.. | objects | select(.id == $c)) | .. | objects | .pid? // empty')
+tmux list-clients -F '#{client_pid} #{session_name}' 2>/dev/null | while read -r p s; do # stderr: no tmux server
+	[ -n "$(tmux show-options -qv -t "=$s:" @typst_workspace)" ] || continue
+	while [ "$p" -gt 1 ]; do
+		grep -qx "$p" <<<"$moved" && { tmux set-option -t "=$s:" @typst_workspace "$target"; break; }
+		p=$(ps -o ppid= -p "$p" | tr -d ' ')
+	done
+done
