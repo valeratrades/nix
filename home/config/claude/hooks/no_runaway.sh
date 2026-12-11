@@ -38,8 +38,8 @@ if grep -qE '\bcurl\b[^|;&]*(localhost|127\.0\.0\.1)' <<<"$cmd" && ! grep -qE '(
 	echo "Blocked: \`curl\` to a local server with no \`-m <secs>\`: one mid-build accepts and never answers." >&2
 	exit 2
 fi
-# a multi-line command's stdin is an open socket, and `rg` with no path reads stdin whenever it is neither a tty nor /dev/null
-if [[ $cmd == *$'\n'* ]] && grep -qE '\brg\b' <<<"$cmd" && ! python3 -c '
+# a command's stdin can be an open socket (multi-line, or run from the REPL's `$`), and `rg` with no path reads stdin whenever it is neither a tty nor /dev/null
+if grep -qE '\brg\b' <<<"$cmd" && ! python3 -c '
 import shlex, sys
 lex = shlex.shlex(sys.argv[1], posix=True, punctuation_chars="();<>|&\n")
 lex.whitespace, lex.commenters, lex.whitespace_split = " \t\r", "", True
@@ -48,7 +48,7 @@ try:
 except ValueError:
     sys.exit(0)  # quotes only bash can read: not judged
 op = lambda w: w.strip("();<>|&\n") == ""
-valued = {"-g", "-t", "-T", "-A", "-B", "-C", "-m", "-r", "-M", "-j", "-E", "-d", "--glob", "--type", "--max-depth", "--max-count", "--replace"}
+valued = {"-g", "-t", "-T", "-A", "-B", "-C", "-m", "-r", "-M", "-j", "-E", "-d", "--glob", "--type", "--max-depth", "--max-count", "--replace", "--type-add"}
 for i, w in enumerate(words):
     if w != "rg" or (i and (not op(words[i - 1]) or words[i - 1] == "|")):
         continue
@@ -74,6 +74,6 @@ for i, w in enumerate(words):
     if paths < need:
         sys.exit(1)
 ' "$cmd"; then
-	echo "Blocked: \`rg\` with no path in a multi-line command waits on stdin forever. Name the path: \`rg PATTERN .\`." >&2
+	echo "Blocked: \`rg\` with no path waits on stdin forever. Name the path: \`rg PATTERN .\`." >&2
 	exit 2
 fi
