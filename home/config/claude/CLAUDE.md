@@ -115,7 +115,7 @@
 - before using `git checkout` or any other resetting action on the repo, check for other active agents, and also check that those files don't have edits that aren't yours. Unless you know you're alone, prefer undoing by hand or hunk-by-hunk.
   And if you can avoid messing with current state in the first place, - even better: eg to bench something, you can just fork off a worktree from a commit you want to look at, instead of modifying state in-place by stashing.
 
-- after finishing implementation, include all the trade-offs that you took at cross-roads, especially those concerning correctness and performance
+- after finishing implementation, include the *main trade-offs* that you took at cross-roads, especially those concerning correctness and performance
 
 - when making changes to deps we own and have locally, prefer linking to them by path while testing. We assume that release will be successful when needed. And as such, we should optimize for iteration speed, which is trivially faster when pointing via local path.
   // just don't forget to keep this local path pointer local-only, or undo it after
@@ -134,11 +134,9 @@
   Unless it's tests or watching a release's CI, - things where you will react if it fails. But oftentimes I see sessions with random commands stuck grepping something large, and my tooling is confused and thinks they're still active. So unless you must have a shell command running beyond the point at which you finish, please don't leave any random ones running.
   `hooks/no_runaway.sh` blocks the shapes of runaway known so far. When a command of yours outlives its purpose anyway, stop it, then add its shape to that hook, so the next agent can't submit it.
 
-## Testing
-<!--- if a change is not trivial, always test.-->
-<!--    And any time you write actual tests in code, - read https://matklad.github.io/2021/05/31/how-to-test.html-->
-<!--    Actually pull and read it every single time you get to the point of writing tests.-->
+<!--TODO: proceduralize being much more aggressive (not spending time keeping git history clean, minimizing long test runs, avoiding release cycles and referencing dependencies by path) and iteration-speed-oriented when developing in orgs that we are admins in / our own repos. Potentially add it into v_flakes, so it automatically generates a CLAUDE.md appendage saying to move fast, as places where I would have it have 99% correlation with places where we can sacrifice for speed.-->
 
+## Testing
 - if you're called to change logic of how a feature/app works, you start by capturing the problematic behavior in a failing integration test.
 
 - when using `insta` crate for snapshots, - avoid modifying them manually; prefer adding an empty string, then running `cargo insta accept` and seeing what gets written.
@@ -217,9 +215,8 @@
 - do not be afraid to fast-forward your changes into main even if another agent is on it.
   If they are making direct edits, they subscribed to being on the latest. We just push it under them and don't care, ok.
 
-- when we notice a reoccurring bug which we didn't manage to fix easily the first time around, you claim a file for it in [./tmp/ongoing_debug/] (unless there is one already).
+- when we notice a reoccurring bug which we didn't manage to fix easily the first time around, you claim an issue for it.
   Which means that 1) when I ask you to look into a bug, you always check if we already have a log for it there. And 2) you persist the information we're collecting to the corresponding .md file there. Don't treat it as just a log, - when debugging we're always working with hypothesis, so if a line of inquiry didn't lead anywhere, it oftentimes makes sense to compress it to only leave what and why didn't work, - if something doesn't help guide future debugging of this problem, it should be removed/compacted.
-  // don't forget to describe what's the problem we're solving at the top of the file
 
 - if you were called upon to fix a bug, - reproduce the failing situation with integration tests first.
   It allows us to avoid repeating past mistakes, because the database of those accumulates forever.
