@@ -35,9 +35,6 @@ function tmux_new_session_base
 	or return 1
 
 	set -l cs_cmd 'cs'
-	if set -q _flag_a
-		set cs_cmd 'cs -a'
-	end
 	if set -q _flag_d
 		set cs_cmd "$cs_cmd -d"
 	end
@@ -72,6 +69,10 @@ function tmux_new_session_base
 	if tmux has-session -t "=$SESSION_NAME" 2>/dev/null; or tmux has-session -t "=*$SESSION_NAME" 2>/dev/null
 		echo "Session $SESSION_NAME already exists."
 		return 1
+	end
+	# a pane's first prompt must load the env: `nvim` keeps the one it starts with
+	if set -q _flag_a; and direnv status | string match -q 'Found RC path *'
+		direnv allow
 	end
 
 	# Source window
