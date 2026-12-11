@@ -113,6 +113,7 @@ function __atuin_record --on-event fish_postexec
     test -n "$fish_private_mode"; and return
     # never-valid invocations stay out of history: 64 EX_USAGE, 65 EX_DATAERR, 126 not executable, 127 not found
     contains $code 64 65 126 127; and return
+    test $code -ne 0 -a $CMD_DURATION -lt 500; and return # fast failures are mistypes
     ATUIN_LOG=error command sh -c 'cd "$1" && id=$(atuin history start -- "$4") && [ -n "$id" ] && atuin history end --exit "$2" --duration "$3" "$id"' _ $__atuin_cwd $code "$CMD_DURATION"000000 $argv[1] &>/dev/null &
     disown
 end
