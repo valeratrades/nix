@@ -1,10 +1,14 @@
-{ pkgs, lib, user, ... }:
+{ config, pkgs, lib, user, ... }:
 let
   # Gates forced GPU *rendering* only (webrender/dmabuf/gpu-process) — runs the iGPU hot on this
   # chassis. Video decode is deliberately outside this gate; see the prefs block below.
   gpuAcceleration = user.gpuAcceleration or true;
 in {
-  environment.systemPackages = [ pkgs.firefox pkgs.libva-utils ];  # vainfo: verify hw decode is actually live
+  environment.systemPackages = [
+    pkgs.libva-utils # vainfo: verify hw decode is actually live
+    # YouTube kills playback ~1min in when the page's timezone is UTC (bugzilla 2101361); system stays UTC
+    (lib.hiPrio (pkgs.writeShellScriptBin "firefox" ''TZ=Europe/Paris exec ${config.programs.firefox.finalPackage}/bin/firefox "$@"''))
+  ];
   programs.firefox = {
     enable = true;
     languagePacks = [ "en-US" "ru" "fr" "de" ];
