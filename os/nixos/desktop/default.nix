@@ -67,7 +67,7 @@
         rofi
         swappy
         wl-mirror
-        wayscriber
+        inputs.wayscriber.packages.${pkgs.stdenv.hostPlatform.system}.wayscriber
       ]
 
       # AI
