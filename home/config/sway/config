@@ -164,15 +164,10 @@ mode "monitors" {
 	bindsym Escape exec $switch_out
 	bindsym q exec $switch_out
 }
-# gromit only runs on XWayland; its own X grabs are off (`-k none -u none`), keys are sway's
-set $gromit env GDK_BACKEND=x11 gromit-mpx
-exec $gromit -k none -u none
+exec wayscriber --daemon --no-tray
 mode "pen" {
-	bindsym d exec "$switch_out && $gromit --toggle"
-	bindsym c exec "$switch_out && $gromit --clear"
-	bindsym h exec "$switch_out && $gromit --visibility"
-	bindsym u exec "$switch_out && $gromit --undo"
-	bindsym r exec "$switch_out && $gromit --redo"
+	bindsym d exec "$switch_out && wayscriber --daemon-toggle"
+	bindsym f exec "$switch_out && wayscriber --daemon-toggle --freeze"
 
 	bindsym $mod+p exec $switch_out
 	bindsym $mod+c exec $switch_out
@@ -180,7 +175,7 @@ mode "pen" {
 	bindsym Escape exec $switch_out
 	bindsym q exec $switch_out
 }
-bindsym $mod+p exec "swaymsg mode pen && eww --no-daemonize update sway_mode='pen (d=draw toggle,c=clear,h=hide,u=undo,r=redo)'"
+bindsym $mod+p exec "swaymsg mode pen && eww --no-daemonize update sway_mode='pen (d=draw,f=draw on frozen screen; in it: Esc exit, Ctrl+z undo, e clear, F9 toolbar)'"
 bindsym $mod+Period exec "swaymsg mode monitors && eww --no-daemonize update sway_mode='monitors (a=all,s=laptop,t=toggle_ext,p=mirror_laptop)'"
 
 set $resize_centered $sway_root/resize_centered.sh
