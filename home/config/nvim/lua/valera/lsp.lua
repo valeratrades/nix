@@ -516,7 +516,7 @@ vim.g.rustaceanvim = {
 						},
 						runBuildScripts = true,
 						loadOutDirsFromCheck = true,
-						targetDir = true, -- as ra-shared sets on initialize; this answers RA's later configuration requests
+						targetDir = ".ra-target", -- as ra-shared sets on initialize; this answers RA's later configuration requests
 						--allFeatures = true, -- will break on projects with incompatible features. If comes up, write a script to copy code before uploading to crates.io and sed `features = ["full"]` for `[]`
 					},
 					procMacro = {

@@ -137,9 +137,9 @@ def main() -> int:
 	msg["params"]["rootPath"] = str(root)
 	msg["params"]["rootUri"] = uri
 	msg["params"]["workspaceFolders"] = [{"uri": uri, "name": root.name}]
-	# <target>/rust-analyzer: in target/ itself, flycheck's check units would hold the build lock the shell's `cargo b` waits on
+	# off target/: there flycheck would hold the shell's build lock, and in target/rust-analyzer a `cargo clean` races its writes
 	opts = msg["params"].get("initializationOptions") or {}
-	opts.setdefault("cargo", {})["targetDir"] = True
+	opts.setdefault("cargo", {})["targetDir"] = ".ra-target"
 	msg["params"]["initializationOptions"] = opts
 
 	if not shutil.which("lspmux"):
