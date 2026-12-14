@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# External outputs get text no smaller relative to their height than the laptop panel's, laid out in a row centered above it (presenting: far right of it, so the cursor can't wander onto the mirror); re-applied on every output change.
+# External outputs get text no smaller relative to their height than the laptop panel's, laid out in a row centered above it; re-applied on every output change.
 set -euo pipefail
 
 for p in $(pgrep -xf "bash $0"); do [ "$p" = $$ ] || kill "$p"; done # exec_always re-runs on reload
@@ -15,19 +15,15 @@ layout='
 	| (map(.w) | add // 0) as $row_w
 	| (map(.h) | max // 0) as $row_h
 	| ([0, (($row_w - $lap.rect.width) / 2 | floor)] | max) as $lap_x
-	| (if $presenting then {x: 0, y: 0} else {x: $lap_x, y: $row_h} end) as $lap_pos
-	| (if $presenting then $lap.rect.width + 10000 else [0, (($lap.rect.width - $row_w) / 2 | floor)] | max end) as $x0
-	| reduce .[] as $o ({x: $x0, out: []}; .out += [$o + {x: .x}] | .x += $o.w)
+	| reduce .[] as $o ({x: ([0, (($lap.rect.width - $row_w) / 2 | floor)] | max), out: []}; .out += [$o + {x: .x}] | .x += $o.w)
 	| [.out[] | select(((.scale - .s) | fabs) > 0.01 or .rect.x != .x or .rect.y != 0) | "output \(.name) scale \(.s) pos \(.x) 0"]
-	+ (if $lap.rect.x != $lap_pos.x or $lap.rect.y != $lap_pos.y then ["output \($lap.name) pos \($lap_pos.x) \($lap_pos.y)"] else [] end)
+	+ (if $lap.rect.x != $lap_x or $lap.rect.y != $row_h then ["output \($lap.name) pos \($lap_x) \($row_h)"] else [] end)
 	| join("; ")
 '
 apply() {
-	presenting=false
-	[ -e "$XDG_RUNTIME_DIR/sway_presentation" ] && presenting=true
-	cmds=$(swaymsg -t get_outputs | jq -r --argjson presenting $presenting "$layout")
+	[ -e "$XDG_RUNTIME_DIR/sway_presentation" ] && return # presentation.sh owns the layout meanwhile
+	cmds=$(swaymsg -t get_outputs | jq -r "$layout")
 	[ -z "$cmds" ] || swaymsg "$cmds" >/dev/null
 }
 
-apply
-swaymsg -m -t subscribe '["output"]' | while read -r _; do apply; done
+swaymsg -m -t subscribe '["output"]' | { apply; while read -r _; do apply; done; } # subscribed before the first read, so a reload's deferred modeset can't slip between them

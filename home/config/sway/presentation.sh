@@ -41,8 +41,9 @@ done
 	printf '%s\n%s\n' "$bg" "$bg_mode"
 	swaymsg -t get_workspaces | jq -r --arg o "$ext" '.[] | select(.output == $o and .name != "presentation").name'
 } >"$state"
-printf '%s\n' 'set $primary $output_laptop' "workspace presentation output $ext" >"$conf"
-swaymsg reload >/dev/null # `workspace N output` only appends, so $ext would stay ahead of the panel otherwise; output_layout.sh puts $ext out of the cursor's reach
+laptop_w=$(jq -r --arg o "$laptop" '.[] | select(.name == $o).rect.width' <<<"$outputs")
+printf '%s\n' 'set $primary $output_laptop' "workspace presentation output $ext" "output $laptop pos 0 0" "output $ext pos $((laptop_w + 10000)) 0" >"$conf" # disjoint, so the cursor can't wander onto the mirror
+swaymsg reload >/dev/null # `workspace N output` only appends, so $ext would stay ahead of the panel otherwise
 swaymsg "output $ext enable; workspace presentation" >/dev/null
 while read -r ws; do
 	swaymsg "workspace $ws; move workspace to output $laptop" >/dev/null
