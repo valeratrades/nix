@@ -164,6 +164,14 @@ mode "monitors" {
 	bindsym Escape exec $switch_out
 	bindsym q exec $switch_out
 }
+# gromit only runs on XWayland; its own X grabs are off (`-k none -u none`), keys are sway's
+set $gromit env GDK_BACKEND=x11 gromit-mpx
+exec $gromit -k none -u none
+bindsym $mod+F9 exec $gromit --toggle
+bindsym $mod+Shift+F9 exec $gromit --clear
+bindsym $mod+Ctrl+F9 exec $gromit --visibility
+bindsym $mod+F8 exec $gromit --undo
+bindsym $mod+Shift+F8 exec $gromit --redo
 bindsym $mod+Period exec "swaymsg mode monitors && eww --no-daemonize update sway_mode='monitors (a=all,s=laptop,t=toggle_ext,p=mirror_laptop)'"
 
 set $resize_centered $sway_root/resize_centered.sh

@@ -67,6 +67,7 @@
         rofi
         swappy
         wl-mirror
+        gromit-mpx
       ]
 
       # AI
