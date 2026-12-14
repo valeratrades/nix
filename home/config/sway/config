@@ -262,7 +262,7 @@ bindsym $mod+v exec $sway_root/focus_history.sh flip
 bindsym $mod+Shift+v workspace back_and_forth
 bindsym $mod+Ctrl+t layout tabbed
 bindsym $mod+f fullscreen
-bindsym $mod+p focus parent
+bindsym $mod+Shift+p focus parent
 # Scratchpads (10 total: main + 9 numbered)
 # Main scratchpad with auto-create terminal if empty
 bindsym $mod+minus exec $sway_root/scratchpad_toggle.sh 0
