@@ -28,7 +28,9 @@ fi
 config=$(swaymsg -t get_config | jq -r .config)
 mirrored=$(jq -Rsc '[scan("(?m)^workspace (\\S+) output \\$primary$")[0]]' <<<"$config")
 [ "$mirrored" != "[]" ] || die "no \`workspace N output \$primary\` lines in the sway config"
-bg_pid=$(pgrep -x 'swaybg|\.swaybg-wrapped') || die "no swaybg running"
+sway_pid=${SWAYSOCK%.sock}
+sway_pid=${sway_pid##*.}
+bg_pid=$(pgrep -x -P "$sway_pid" 'swaybg|\.swaybg-wrapped') || die "no swaybg under sway $sway_pid" # nested test sways run their own
 [ "$(wc -l <<<"$bg_pid")" = 1 ] || die "want exactly one swaybg, got: $bg_pid"
 mapfile -d '' bg_args </proc/"$bg_pid"/cmdline
 for i in "${!bg_args[@]}"; do
