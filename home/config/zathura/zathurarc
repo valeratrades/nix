@@ -7,7 +7,7 @@
 # zoom in or out on + and -
 # <C-r> to recolor
 
-# F5 for presentation-mode
+# F6 for presentation-mode
 
 
 map s scroll left
@@ -37,6 +37,9 @@ map k search prev
 
 #TODO: make into a macro, following this with few `+`es. Then have another shortcut for `f` with `-`es, for when it's being opened in vertical split (zathura is not smart enough)
 map f zoom width
+
+map <F6> toggle_presentation # sway takes bare F5 for play/pause
+map [presentation] <F6> toggle_presentation
 
 # presentation's own space/backspace scroll a viewport, which drifts off page boundaries whenever the page aspect isn't the screen's
 map [presentation] <Space> navigate next
