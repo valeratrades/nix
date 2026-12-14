@@ -31,6 +31,7 @@
 		profiles.default = {
 			userSettings = {
 				"git.openRepositoryInParentFolders" = "always";
+				"security.workspace.trust.enabled" = false;
 				"security.workspace.trust.untrustedFiles" = "open";
 				"python.languageServer" = "ty";
 				"[python]" = {
