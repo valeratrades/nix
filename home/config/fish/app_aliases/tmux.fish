@@ -240,7 +240,7 @@ function restore_sessions
 		set -l pane $typst[$i]
 		set -l ws $typst[(math $i + 1)]
 		set -l dir $typst[(math $i + 2)]
-		swaymsg exec "alacritty -e tmux attach -t $pane" >/dev/null # typst_workspace lays out around the sway window of its pane's client
+		alacritty -e tmux attach -t $pane & # typst_workspace lays out around the sway window of its pane's client; not `swaymsg exec`, which sway drops under boot load once swaymsg's 3s IPC timeout hangs up
 		set -l waited 0
 		while test -z "$(tmux list-clients -t $pane -F '#{client_pid}')"
 			test $waited -ge 40; and break
