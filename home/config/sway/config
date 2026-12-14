@@ -149,11 +149,11 @@ set $output_monitor "HDMI-A-1"
 set $all_possible_output_monitors "HDMI-A-1" "DP-1"
 # sway circles through this space-delimited list when the first element is not found.
 set $primary $all_possible_output_monitors $output_laptop
-include $XDG_RUNTIME_DIR/sway_mine.conf # written by primary.sh
+#include $XDG_RUNTIME_DIR/sway_mine.conf # written by primary.sh
 include $XDG_RUNTIME_DIR/sway_presentation.conf # written by presentation.sh while presenting
 mode "monitors" {
-	bindsym a exec "$switch_out && $sway_root/primary.sh all"
-	bindsym m exec "$switch_out && $sway_root/primary.sh mine"
+	#bindsym a exec "$switch_out && $sway_root/primary.sh all"
+	#bindsym m exec "$switch_out && $sway_root/primary.sh mine"
 
 	bindsym t exec "$switch_out && swaymsg 'output $output_monitor toggle'"
 
@@ -178,7 +178,7 @@ mode "pen" {
 	bindsym q exec $switch_out
 }
 bindsym $mod+p exec "swaymsg mode pen && eww --no-daemonize update sway_mode='pen (d=draw,f=draw on frozen screen,l=passthrough on/off; in it: Esc exit, Ctrl+z undo, e clear, F9 toolbar)'"
-bindsym $mod+Period exec "swaymsg mode monitors && eww --no-daemonize update sway_mode='monitors (a=all,m=mine,t=toggle_ext,p=mirror_laptop)'"
+bindsym $mod+Period exec "swaymsg mode monitors && eww --no-daemonize update sway_mode='monitors (t=toggle_ext,p=mirror_laptop)'"
 
 set $resize_centered $sway_root/resize_centered.sh
 set $fallback_wallpaper $sway_root/wallpapers/333333.png
