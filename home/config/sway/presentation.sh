@@ -25,7 +25,8 @@ if [ -e "$state" ]; then
 	exit 0
 fi
 
-mirrored=$(swaymsg -t get_config | jq -c '[.config | scan("(?m)^workspace (\\S+) output \\$primary$")[0]]')
+config=$(swaymsg -t get_config | jq -r .config)
+mirrored=$(jq -Rsc '[scan("(?m)^workspace (\\S+) output \\$primary$")[0]]' <<<"$config")
 [ "$mirrored" != "[]" ] || die "no \`workspace N output \$primary\` lines in the sway config"
 bg_pid=$(pgrep -x 'swaybg|\.swaybg-wrapped') || die "no swaybg running"
 [ "$(wc -l <<<"$bg_pid")" = 1 ] || die "want exactly one swaybg, got: $bg_pid"
@@ -44,7 +45,7 @@ done
 } >"$state"
 swaymsg "output * bg \"$plain_wallpaper\" fill" >/dev/null
 swaymsg "output $ext enable" >/dev/null
-for ws in 1 2 3 4 5 6 7 8 9 0; do
+for ws in $(jq -Rr 'scan("(?m)^workspace (\\S+) output ")[0]' <<<"$config"); do
 	swaymsg "workspace $ws output $laptop" >/dev/null
 done
 swaymsg "workspace presentation output $ext; focus output $ext; workspace presentation" >/dev/null
