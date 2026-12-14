@@ -149,6 +149,7 @@ set $output_monitor "HDMI-A-1"
 set $all_possible_output_monitors "HDMI-A-1" "DP-1"
 # sway circles through this space-delimited list when the first element is not found.
 set $primary $all_possible_output_monitors $output_laptop
+include $XDG_RUNTIME_DIR/sway_presentation.conf # written by presentation.sh while presenting
 mode "monitors" {
 	# in the perfect world would have primary set
 	bindsym a exec "$switch_out && 'set $primary $all_possible_output_monitors $output_laptop'"
