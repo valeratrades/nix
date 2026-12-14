@@ -17,6 +17,14 @@ function __local_history_reset --on-event fish_cancel
 end
 
 function __local_history_step -a dir # dir: 1 older, -1 newer
+    if commandline --paging-mode # fish's own up/down enter the shown pager (down: first, up: last) and walk its columns
+        if test $dir -eq 1
+            commandline -f up-line
+        else
+            commandline -f down-line
+        end
+        return
+    end
     set -l cur (commandline | string collect)
     if not set -q __local_history_shown; or test "$cur" != "$__local_history_shown"
         set -g __local_history_query $cur
