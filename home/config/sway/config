@@ -170,7 +170,7 @@ exec wayscriber --daemon --no-tray
 mode "pen" {
 	bindsym d exec "$switch_out && wayscriber --daemon-toggle"
 	bindsym f exec "$switch_out && wayscriber --daemon-toggle --freeze"
-	bindsym l exec "$switch_out && wayscriber --light-toggle"
+	bindsym l exec "swaymsg mode light && wayscriber --light-toggle && eww --no-daemonize update sway_mode='light (hold Shift=draw, Super+p=exit)'"
 
 	bindsym $mod+p exec $switch_out
 	bindsym $mod+c exec $switch_out
@@ -178,7 +178,14 @@ mode "pen" {
 	bindsym Escape exec $switch_out
 	bindsym q exec $switch_out
 }
-bindsym $mod+p exec "swaymsg mode pen && eww --no-daemonize update sway_mode='pen (d=draw,f=draw on frozen screen,l=passthrough on/off; in it: Esc exit, Ctrl+z undo, e clear, F9 toolbar)'"
+mode "light" {
+	bindsym --no-repeat Shift_L exec wayscriber --light-draw-on
+	bindsym --release Shift_L exec wayscriber --light-draw-off
+
+	bindsym $mod+p exec "$switch_out && wayscriber --light-toggle"
+	bindsym $mod+c exec "$switch_out && wayscriber --light-toggle"
+}
+bindsym $mod+p exec "swaymsg mode pen && eww --no-daemonize update sway_mode='pen (d=draw,f=draw on frozen screen,l=passthrough; in it: Esc exit, e clear, F9 toolbar)'"
 bindsym $mod+Period exec "swaymsg mode monitors && eww --no-daemonize update sway_mode='monitors (t=toggle_ext,p=mirror_laptop)'"
 
 set $resize_centered $sway_root/resize_centered.sh
