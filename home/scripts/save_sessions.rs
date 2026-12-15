@@ -168,6 +168,11 @@ fn main() -> miette::Result<()> {
         if !std::path::Path::new(&format!("/proc/{pid}")).exists() {
             continue; // left behind by a crashed claude
         }
+        match j["entrypoint"].as_str() {
+            Some("cli") => {}
+            Some(_) => continue, // an editor extension's, which inherits TMUX from the pane the editor was started in and reopens its own tabs
+            None => panic!("{}: no entrypoint", f.display()),
+        }
         let Some(tmux) = j["tmux"].as_str() else {
             continue; // not launched inside tmux, nothing to rebuild it into
         };
