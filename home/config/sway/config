@@ -186,6 +186,28 @@ mode "light" {
 	bindsym $mod+c exec "$switch_out && wayscriber --light-toggle"
 }
 bindsym $mod+p exec "swaymsg mode pen && eww --no-daemonize update sway_mode='pen (d=draw,f=draw on frozen screen,l=passthrough; in it: Esc exit, e clear, F9 toolbar)'"
+#TEST{{{ Win+p, but the scroll-passthrough fork (devmobasa/wayscriber#459)
+exec wayscriber-fork --daemon --no-tray
+mode "pen_fork" {
+	bindsym d exec "$switch_out && wayscriber-fork --daemon-toggle"
+	bindsym f exec "$switch_out && wayscriber-fork --daemon-toggle --freeze"
+	bindsym l exec "swaymsg mode light_fork && wayscriber-fork --light-toggle && eww --no-daemonize update sway_mode='light fork (hold Space=draw, Super+Shift+p=exit)'"
+
+	bindsym $mod+Shift+p exec $switch_out
+	bindsym $mod+c exec $switch_out
+	bindsym Ctrl+c exec $switch_out
+	bindsym Escape exec $switch_out
+	bindsym q exec $switch_out
+}
+mode "light_fork" {
+	bindsym --no-repeat space exec wayscriber-fork --light-draw-on
+	bindsym --release space exec wayscriber-fork --light-draw-off
+
+	bindsym $mod+Shift+p exec "$switch_out && wayscriber-fork --light-toggle"
+	bindsym $mod+c exec "$switch_out && wayscriber-fork --light-toggle"
+}
+bindsym $mod+Shift+p exec "swaymsg mode pen_fork && eww --no-daemonize update sway_mode='pen fork (d=draw,f=draw on frozen screen,l=passthrough; in it: Esc exit, e clear, F9 toolbar)'"
+#TEST}}}
 bindsym $mod+Period exec "swaymsg mode monitors && eww --no-daemonize update sway_mode='monitors (t=toggle_ext,p=mirror_laptop)'"
 
 set $resize_centered $sway_root/resize_centered.sh
@@ -267,7 +289,8 @@ bindsym $mod+v exec $sway_root/focus_history.sh flip
 bindsym $mod+Shift+v workspace back_and_forth
 bindsym $mod+Ctrl+t layout tabbed
 bindsym $mod+f fullscreen
-bindsym $mod+Shift+p focus parent
+#TEST restore once the wayscriber-fork scope below is gone
+#bindsym $mod+Shift+p focus parent
 # Scratchpads (10 total: main + 9 numbered)
 # Main scratchpad with auto-create terminal if empty
 bindsym $mod+minus exec $sway_root/scratchpad_toggle.sh 0

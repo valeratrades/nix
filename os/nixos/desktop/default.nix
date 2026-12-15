@@ -68,6 +68,16 @@
         swappy
         wl-mirror
         inputs.wayscriber.packages.${pkgs.stdenv.hostPlatform.system}.wayscriber
+        #TEST{{{ scroll passthrough fork (devmobasa/wayscriber#459) beside the stable build; its own runtime dir keeps the two daemons apart
+        (writeShellScriptBin "wayscriber-fork" ''
+          rt="$XDG_RUNTIME_DIR/wayscriber-fork"
+          mkdir -p -m 700 "$rt"
+          case "$WAYLAND_DISPLAY" in /*) ;; *) export WAYLAND_DISPLAY="$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY" ;; esac
+          XDG_RUNTIME_DIR="$rt" exec ${
+            inputs.wayscriber-fork.packages.${pkgs.stdenv.hostPlatform.system}.wayscriber
+          }/bin/wayscriber "$@"
+        '')
+        #TEST}}}
       ]
 
       # AI
