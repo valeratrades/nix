@@ -170,7 +170,7 @@ exec wayscriber --daemon --no-tray
 mode "pen" {
 	bindsym d exec "$switch_out && wayscriber --daemon-toggle"
 	bindsym f exec "$switch_out && wayscriber --daemon-toggle --freeze"
-	bindsym l exec "swaymsg mode light && wayscriber --light-toggle && eww --no-daemonize update sway_mode='light (hold Shift=draw, Super+p=exit)'"
+	bindsym l exec "swaymsg mode light && wayscriber --light-toggle && eww --no-daemonize update sway_mode='light (hold Space=draw, Super+p=exit)'"
 
 	bindsym $mod+p exec $switch_out
 	bindsym $mod+c exec $switch_out
@@ -179,8 +179,8 @@ mode "pen" {
 	bindsym q exec $switch_out
 }
 mode "light" {
-	bindsym --no-repeat Shift_L exec wayscriber --light-draw-on
-	bindsym --release Shift_L exec wayscriber --light-draw-off
+	bindsym --no-repeat space exec wayscriber --light-draw-on
+	bindsym --release space exec wayscriber --light-draw-off
 
 	bindsym $mod+p exec "$switch_out && wayscriber --light-toggle"
 	bindsym $mod+c exec "$switch_out && wayscriber --light-toggle"
