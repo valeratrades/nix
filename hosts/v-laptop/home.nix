@@ -613,6 +613,7 @@ in {
 
         [
           graphify
+          learnharness # LLM tutor harness
         ]
 
         #gologin # antidetect browser
