@@ -4,6 +4,7 @@
 # Debounces to at most one notification per session per 5 seconds.
 
 set label $argv[1]
+test $label = response; and exit 0 # finish notif muted: fires on every turn end, not just the answer
 
 # a claude launched from inside another claude's shell inherits CLAUDECODE; one I started myself doesn't
 test -n "$CLAUDE_PID"; or begin; echo "notify.fish: CLAUDE_PID unset" >&2; exit 1; end
