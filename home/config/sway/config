@@ -170,9 +170,9 @@ exec wayscriber --daemon --no-tray
 mode "pen" {
 	bindsym d exec "$switch_out && wayscriber --daemon-toggle"
 	bindsym f exec "$switch_out && wayscriber --daemon-toggle --freeze"
-	bindsym l exec "swaymsg mode light && wayscriber --light-toggle && eww --no-daemonize update sway_mode='light (hold Space=draw, Super+p=exit)'"
+	bindsym l exec "swaymsg mode light && wayscriber --light-toggle && eww --no-daemonize update sway_mode='light (hold Space=draw, Super+Shift+p=exit)'"
 
-	bindsym $mod+p exec $switch_out
+	bindsym $mod+Shift+p exec $switch_out
 	bindsym $mod+c exec $switch_out
 	bindsym Ctrl+c exec $switch_out
 	bindsym Escape exec $switch_out
@@ -182,18 +182,18 @@ mode "light" {
 	bindsym --no-repeat space exec wayscriber --light-draw-on
 	bindsym --release space exec wayscriber --light-draw-off
 
-	bindsym $mod+p exec "$switch_out && wayscriber --light-toggle"
+	bindsym $mod+Shift+p exec "$switch_out && wayscriber --light-toggle"
 	bindsym $mod+c exec "$switch_out && wayscriber --light-toggle"
 }
-bindsym $mod+p exec "swaymsg mode pen && eww --no-daemonize update sway_mode='pen (d=draw,f=draw on frozen screen,l=passthrough; in it: Esc exit, e clear, F9 toolbar)'"
-#TEST{{{ Win+p, but the scroll-passthrough fork (devmobasa/wayscriber#459)
+bindsym $mod+Shift+p exec "swaymsg mode pen && eww --no-daemonize update sway_mode='pen (d=draw,f=draw on frozen screen,l=passthrough; in it: Esc exit, e clear, F9 toolbar)'"
+#TEST{{{ the scroll-passthrough fork (devmobasa/wayscriber#459) on Win+p; the stable build above sits on Win+Shift+p meanwhile
 exec wayscriber-fork --daemon --no-tray
 mode "pen_fork" {
 	bindsym d exec "$switch_out && wayscriber-fork --daemon-toggle"
 	bindsym f exec "$switch_out && wayscriber-fork --daemon-toggle --freeze"
-	bindsym l exec "swaymsg mode light_fork && wayscriber-fork --light-toggle && eww --no-daemonize update sway_mode='light fork (hold Space=draw, Super+Shift+p=exit)'"
+	bindsym l exec "swaymsg mode light_fork && wayscriber-fork --light-toggle && eww --no-daemonize update sway_mode='light fork (hold Space=draw, Super+p=exit)'"
 
-	bindsym $mod+Shift+p exec $switch_out
+	bindsym $mod+p exec $switch_out
 	bindsym $mod+c exec $switch_out
 	bindsym Ctrl+c exec $switch_out
 	bindsym Escape exec $switch_out
@@ -203,10 +203,10 @@ mode "light_fork" {
 	bindsym --no-repeat space exec wayscriber-fork --light-draw-on
 	bindsym --release space exec wayscriber-fork --light-draw-off
 
-	bindsym $mod+Shift+p exec "$switch_out && wayscriber-fork --light-toggle"
+	bindsym $mod+p exec "$switch_out && wayscriber-fork --light-toggle"
 	bindsym $mod+c exec "$switch_out && wayscriber-fork --light-toggle"
 }
-bindsym $mod+Shift+p exec "swaymsg mode pen_fork && eww --no-daemonize update sway_mode='pen fork (d=draw,f=draw on frozen screen,l=passthrough; in it: Esc exit, e clear, F9 toolbar)'"
+bindsym $mod+p exec "swaymsg mode pen_fork && eww --no-daemonize update sway_mode='pen fork (d=draw,f=draw on frozen screen,l=passthrough; in it: Esc exit, e clear, F9 toolbar)'"
 #TEST}}}
 bindsym $mod+Period exec "swaymsg mode monitors && eww --no-daemonize update sway_mode='monitors (t=toggle_ext,p=mirror_laptop)'"
 
