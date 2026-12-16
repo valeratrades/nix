@@ -14,12 +14,15 @@ customCommands:
         title: 'Subject'
         key: 'Subject'
         initialValue: '{{.SelectedCommit.Name}}'
-    command: 'b=$(git log -1 --format=%b {{.SelectedCommit.Hash}}); m={{.Form.Subject | quote}}; [ -n "$b" ] && m=$(printf "%s\n\n%s" "$m" "$b"); ~/nix/home/scripts/git_scripts.rs reword {{.SelectedCommit.Hash}} "$m"'
+    # lazygit runs commands in $SHELL (fish); bash -c keeps the script POSIX
+    command: |
+      bash -c 'b=$(git log -1 --format=%b "$1"); m="$2"; [ -n "$b" ] && m=$(printf "%s\n\n%s" "$m" "$b"); ~/nix/home/scripts/git_scripts.rs reword "$1" "$m"' _ {{.SelectedCommit.Hash}} {{.Form.Subject | quote}}
     output: log
   - key: 'R'
     context: 'commits'
     description: 'Reword in editor (no rebase)'
-    command: 'f=$(mktemp) && git log -1 --format=%B {{.SelectedCommit.Hash}} > "$f" && $(git var GIT_EDITOR) "$f" && ~/nix/home/scripts/git_scripts.rs reword {{.SelectedCommit.Hash}} "$(git stripspace --strip-comments < "$f")"; rm -f "$f"'
+    command: |
+      bash -c 'f=$(mktemp) && git log -1 --format=%B "$1" > "$f" && $(git var GIT_EDITOR) "$f" && ~/nix/home/scripts/git_scripts.rs reword "$1" "$(git stripspace --strip-comments < "$f")"; rm -f "$f"' _ {{.SelectedCommit.Hash}}
     output: terminal
   - key: 'e'
     context: 'commitFiles'
