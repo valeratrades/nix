@@ -50,6 +50,7 @@
 				"terminal.integrated.confirmOnExit" = "never";
 				"terminal.integrated.confirmOnKill" = "never";
 				"workbench.colorTheme" = "Dark Theme (*Preferred)";
+				"window.zoomLevel" = 1;
 				"excalidraw.theme" = "auto";
 			};
 			extensions = with pkgs.vscode-extensions; [
