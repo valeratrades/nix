@@ -51,6 +51,7 @@
 				"terminal.integrated.confirmOnKill" = "never";
 				"workbench.colorTheme" = "Dark Theme (*Preferred)";
 				"window.zoomLevel" = 1;
+				"claudeCode.newLook" = true; # gates the "Rewind session to here" menu entry
 				"excalidraw.theme" = "auto";
 			};
 			keybindings = [
