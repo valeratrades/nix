@@ -56,6 +56,11 @@
 			keybindings = [
 				{ key = "alt+l"; command = "workbench.action.nextEditor"; }
 				{ key = "alt+h"; command = "workbench.action.previousEditor"; }
+				# nvim's <C-w> s/r/n/t (home/config/nvim/lua/valera/remap.lua); off in the terminal, where a chord would eat the shell's ctrl+w
+				{ key = "ctrl+w s"; command = "workbench.action.focusLeftGroup"; when = "!terminalFocus"; }
+				{ key = "ctrl+w r"; command = "workbench.action.focusBelowGroup"; when = "!terminalFocus"; }
+				{ key = "ctrl+w n"; command = "workbench.action.focusAboveGroup"; when = "!terminalFocus"; }
+				{ key = "ctrl+w t"; command = "workbench.action.focusRightGroup"; when = "!terminalFocus"; }
 			];
 			extensions = with pkgs.vscode-extensions; [
 				#bbenoist.nix # nix language support (not sure why not nil)
