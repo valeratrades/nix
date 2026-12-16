@@ -658,6 +658,7 @@ in {
           # no setting for the unsaved-changes prompt on close
           postFixup = (old.postFixup or "") + ''
             substituteInPlace $out/resources/app/main.js --replace-fail "if (!win.unsaved || !win.unsaved[0]) {" "if (true) {"
+            substituteInPlace $out/share/applications/geogebra.desktop --replace-fail "GenericName=Geogebra" "GenericName=Equation plotter, graph functions"
           '';
         }))
 
