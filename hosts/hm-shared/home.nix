@@ -421,6 +421,7 @@
               # Stop Chrome's Component Updater from pulling things outside nix
               # (incl. AI model weights, side-channel updates).
               "--disable-component-update"
+              "--autoplay-policy=user-required" # media waits for a click on the page; YouTube tabs open paused
               # Chrome blocks the debug port when --user-data-dir canonicalizes to the
               # default profile path. google-chrome-cdp is a bind mount of the real
               # profile (os/nixos/desktop/services/chrome-cdp.nix) — a distinct path
