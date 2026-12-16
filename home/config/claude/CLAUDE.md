@@ -137,6 +137,8 @@
 <!--TODO: proceduralize being much more aggressive (not spending time keeping git history clean, minimizing long test runs, avoiding release cycles and referencing dependencies by path) and iteration-speed-oriented when developing in orgs that we are admins in / our own repos. Potentially add it into v_flakes, so it automatically generates a CLAUDE.md appendage saying to move fast, as places where I would have it have 99% correlation with places where we can sacrifice for speed.-->
 
 ## Testing
+<!--do not present a solution until you've tested it-->
+
 - if you're called to change logic of how a feature/app works, you start by capturing the problematic behavior in a failing integration test.
 
 - when using `insta` crate for snapshots, - avoid modifying them manually; prefer adding an empty string, then running `cargo insta accept` and seeing what gets written.
