@@ -53,6 +53,10 @@
 				"window.zoomLevel" = 1;
 				"excalidraw.theme" = "auto";
 			};
+			keybindings = [
+				{ key = "alt+l"; command = "workbench.action.nextEditor"; }
+				{ key = "alt+h"; command = "workbench.action.previousEditor"; }
+			];
 			extensions = with pkgs.vscode-extensions; [
 				#bbenoist.nix # nix language support (not sure why not nil)
 				ms-python.python #Q: wait what exactly does it provide?
