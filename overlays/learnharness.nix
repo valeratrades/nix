@@ -11,6 +11,7 @@ let
 in {
   learnharness = prev.appimageTools.wrapType2 {
     inherit pname version src;
+    extraBwrapArgs = [ "--unsetenv" "ANTHROPIC_API_KEY" ]; # credentials.fish exports it session-wide; it outranks the claude.ai login of the Claude Code provider
     extraInstallCommands = ''
       install -Dm444 ${contents}/learnharness.desktop $out/share/applications/learnharness.desktop
       substituteInPlace $out/share/applications/learnharness.desktop --replace-fail 'Exec=AppRun' 'Exec=learnharness'
