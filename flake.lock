@@ -8518,11 +8518,11 @@
         "rust-overlay": "rust-overlay_24"
       },
       "locked": {
-        "lastModified": 1797440328,
-        "narHash": "sha256-y2kzEjelgdrxCY4pFaCieviiRXiTF0CzjhQyc9A3JHU=",
+        "lastModified": 1797534169,
+        "narHash": "sha256-qzWW7dqvfQXbyIJ0F0UW/O04aTp2nye7ZT2eROx79Kw=",
         "owner": "valeratrades",
         "repo": "wayscriber",
-        "rev": "2407ea0ff88a1f91904caa667882d41db13dfd15",
+        "rev": "74cabcf560477f3ddac1122609c82bc97dcc1ab9",
         "type": "github"
       },
       "original": {
