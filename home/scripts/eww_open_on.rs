@@ -135,10 +135,12 @@ fn open_eww_windows(monitor_index: usize) -> Result<(), String> {
         return Err("eww get zoom failed".to_string());
     }
     let zoom = String::from_utf8(zoom.stdout).map_err(|e| format!("Invalid UTF-8: {e}"))?;
+    let runtime_dir = std::env::var("XDG_RUNTIME_DIR").map_err(|_| "XDG_RUNTIME_DIR environment variable not set")?;
+    let presenting = std::path::Path::new(&runtime_dir).join("sway_presentation").exists(); // presentation.sh's state file
 
     for window in &windows {
         Command::new("eww")
-            .args(["--no-daemonize", "open", window, "--screen", &monitor_index.to_string(), "--arg", &format!("zoom={}", zoom.trim())])
+            .args(["--no-daemonize", "open", window, "--screen", &monitor_index.to_string(), "--arg", &format!("zoom={}", zoom.trim()), "--arg", &format!("presenting={presenting}")])
             .status()
             .map_err(|e| format!("Failed to open {window}: {e}"))?;
     }

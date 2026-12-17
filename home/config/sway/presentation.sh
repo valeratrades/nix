@@ -6,6 +6,7 @@ state="$XDG_RUNTIME_DIR/sway_presentation"
 conf="$XDG_RUNTIME_DIR/sway_presentation.conf" # included by the sway config, so its workspace rules hold through any reload
 pid="$XDG_RUNTIME_DIR/sway_presentation.pid"
 die() { notify-send -u critical presentation "$1"; echo "$1" >&2; exit 1; }
+windows() { timeout 5 eww --no-daemonize open-many $(<"$HOME/.config/eww/eww_windows.txt") --arg zoom="$(timeout 5 eww --no-daemonize get zoom)" --arg presenting="$1" >/dev/null || notify-send -u critical presentation "eww windows not reopened with presenting=$1"; } # a dead eww must not block the toggle
 external() { swaymsg -t get_outputs | jq -r '[.[] | select(.name | startswith("eDP") | not).name] | if length > 1 then error("want at most one external output, got \(length)") end | .[0] // empty'; }
 
 laptop=$(swaymsg -t get_outputs | jq -r '[.[] | select(.name | startswith("eDP"))] | if length == 1 then .[0].name else error("want exactly one eDP output, got \(length)") end') || die "no unique built-in panel"
@@ -16,6 +17,7 @@ if [ -e "$state" ]; then
 	{ read -r bg; read -r bg_mode; mapfile -t moved; } <"$state"
 	kill -- -"$(<"$pid")" || true # the daemon having died must not keep us from restoring
 	rm "$state" "$conf" "$pid"
+	windows false
 	swaymsg reload >/dev/null
 	swaymsg "output * bg \"$bg\" $bg_mode" >/dev/null # reload put back the config's fallback
 	[ -z "$ext" ] || for ws in "${moved[@]}"; do
@@ -38,6 +40,7 @@ for i in "${!bg_args[@]}"; do
 done
 [ -n "${bg:-}" ] && [ -n "${bg_mode:-}" ] || die "can't read image and mode off swaybg's args: ${bg_args[*]}"
 printf '%s\n%s\n' "$bg" "$bg_mode" >"$state" # workspaces moved off the external get appended by attach
+windows true
 
 attach() {
 	local ext focused moved laptop_w

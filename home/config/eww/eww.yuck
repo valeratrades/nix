@@ -14,8 +14,9 @@
 (defvar screenshot_timer "")
 
 ; every window takes `zoom`; rows sit `row * 19 * zoom` down: Noto Sans Mono at 12px is 17px tall, +2px gap
-(defwindow bar [zoom]
+(defwindow bar [zoom presenting]
 	:monitor 0
+	:stacking {presenting ? "overlay" : "fg"} ; fullscreen slides would cover the top layer
 	:geometry (geometry :anchor "top right" :y 0 :width "0%" :height "0%")
 	(box
 		:style "font-size: ${12 * zoom}px"
@@ -23,6 +24,7 @@
 		:visible {bar_visible == "true"}
 
 		; ; Rendered conditionally
+		(label :visible presenting :text "󰐨")
 		(tg_buffered)
 		(sway_mode)
 		(speech_recording)
@@ -325,8 +327,9 @@
 
 (defpoll btc_line_poll :initial "{\"main\": \"\", \"additional\": \"\", \"main_stale\": false}" :interval "5s" "./modules/btc_line.rs 2>/dev/null")
 
-(defwindow btc_line_upper [zoom]
+(defwindow btc_line_upper [zoom presenting]
 	:monitor 0
+	:stacking {presenting ? "overlay" : "fg"}
 	:geometry (geometry :anchor "top right" :y {1 * 19 * zoom} :width "0%" :height "0%")
 	(box
 		:style "font-size: ${12 * zoom}px"
@@ -340,10 +343,11 @@
 	)
 )
 
-(defwindow tedi_blocker [zoom]
+(defwindow tedi_blocker [zoom presenting]
 	:monitor 0
 	:geometry (geometry :anchor "top right" :y {2 * 19 * zoom} :width "0%" :height "0%")
 	(box
+		:visible {!presenting}
 		:style "font-size: ${12 * zoom}px"
 		(what)
 	)
@@ -375,10 +379,11 @@
 )
 
 ;; Claude sessions widget
-(defwindow claude_sessions [zoom]
+(defwindow claude_sessions [zoom presenting]
 	:monitor 0
 	:geometry (geometry :anchor "top right" :y {3 * 19 * zoom} :width "0%" :height "0%")
 	(box
+		:visible {!presenting}
 		:style "font-size: ${12 * zoom}px"
 		(claude_sessions_widget)
 	)
