@@ -2967,24 +2967,6 @@
         "type": "github"
       }
     },
-    "flake-utils_25": {
-      "inputs": {
-        "systems": "systems_26"
-      },
-      "locked": {
-        "lastModified": 1731533236,
-        "narHash": "sha256-l0KFg5HjrsfsO/JpG+r7fRrqm12kzFHyUHqHCVpMMbI=",
-        "owner": "numtide",
-        "repo": "flake-utils",
-        "rev": "11707dc2f618dd54ca8739b309ec4fc024de578b",
-        "type": "github"
-      },
-      "original": {
-        "owner": "numtide",
-        "repo": "flake-utils",
-        "type": "github"
-      }
-    },
     "flake-utils_3": {
       "inputs": {
         "systems": "systems_3"
@@ -5879,22 +5861,6 @@
         "type": "github"
       }
     },
-    "nixpkgs_38": {
-      "locked": {
-        "lastModified": 1786862985,
-        "narHash": "sha256-FBJRXmbGXiSUDvYEbfLYRkckayyZ6SK1UEqhCrIZ2Cs=",
-        "owner": "NixOS",
-        "repo": "nixpkgs",
-        "rev": "e5bdc4a41d4c072fe1e3787eaa0320a384741d44",
-        "type": "github"
-      },
-      "original": {
-        "owner": "NixOS",
-        "ref": "nixos-unstable",
-        "repo": "nixpkgs",
-        "type": "github"
-      }
-    },
     "nixpkgs_4": {
       "locked": {
         "lastModified": 1782467914,
@@ -6858,7 +6824,6 @@
         "translate_infrequent": "translate_infrequent_2",
         "v_flakes": "v_flakes_17",
         "wallpaper_carousel": "wallpaper_carousel",
-        "wayscriber": "wayscriber",
         "wayscriber-fork": "wayscriber-fork",
         "winapps": "winapps"
       }
@@ -7207,27 +7172,6 @@
       }
     },
     "rust-overlay_23": {
-      "inputs": {
-        "nixpkgs": [
-          "wayscriber",
-          "nixpkgs"
-        ]
-      },
-      "locked": {
-        "lastModified": 1793086596,
-        "narHash": "sha256-ObKS44vw4IIVpQ69YJzUGjZ0IwnpWoUlwjJSY7gefdo=",
-        "owner": "oxalica",
-        "repo": "rust-overlay",
-        "rev": "c7e9d512653a35ef4d5879c3df4d44d7b78d0e6d",
-        "type": "github"
-      },
-      "original": {
-        "owner": "oxalica",
-        "repo": "rust-overlay",
-        "type": "github"
-      }
-    },
-    "rust-overlay_24": {
       "inputs": {
         "nixpkgs": [
           "wayscriber-fork",
@@ -7752,21 +7696,6 @@
       }
     },
     "systems_25": {
-      "locked": {
-        "lastModified": 1681028828,
-        "narHash": "sha256-Vy1rq5AaRuLzOxct8nz4T6wlgyUR7zLU309k9mBC768=",
-        "owner": "nix-systems",
-        "repo": "default",
-        "rev": "da67096a3b9bf56a91d16901293e51ba5b49a27e",
-        "type": "github"
-      },
-      "original": {
-        "owner": "nix-systems",
-        "repo": "default",
-        "type": "github"
-      }
-    },
-    "systems_26": {
       "locked": {
         "lastModified": 1681028828,
         "narHash": "sha256-Vy1rq5AaRuLzOxct8nz4T6wlgyUR7zLU309k9mBC768=",
@@ -8490,32 +8419,11 @@
         "type": "github"
       }
     },
-    "wayscriber": {
+    "wayscriber-fork": {
       "inputs": {
         "flake-utils": "flake-utils_23",
         "nixpkgs": "nixpkgs_37",
         "rust-overlay": "rust-overlay_23"
-      },
-      "locked": {
-        "lastModified": 1795295077,
-        "narHash": "sha256-NJvHo+pEONwh0kBxbfFSkGHuVWkR00b9bJYSpbED/Uc=",
-        "owner": "devmobasa",
-        "repo": "wayscriber",
-        "rev": "cd9bc5a75647efd7119cf787fe8c8fe8b84b24a9",
-        "type": "github"
-      },
-      "original": {
-        "owner": "devmobasa",
-        "ref": "v0.9.32",
-        "repo": "wayscriber",
-        "type": "github"
-      }
-    },
-    "wayscriber-fork": {
-      "inputs": {
-        "flake-utils": "flake-utils_24",
-        "nixpkgs": "nixpkgs_38",
-        "rust-overlay": "rust-overlay_24"
       },
       "locked": {
         "lastModified": 1797534169,
@@ -8535,7 +8443,7 @@
     "winapps": {
       "inputs": {
         "flake-compat": "flake-compat_25",
-        "flake-utils": "flake-utils_25",
+        "flake-utils": "flake-utils_24",
         "nix-filter": "nix-filter",
         "nixpkgs": [
           "nixpkgs"

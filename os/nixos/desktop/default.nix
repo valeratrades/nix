@@ -67,8 +67,7 @@
         rofi
         swappy
         wl-mirror
-        inputs.wayscriber.packages.${pkgs.stdenv.hostPlatform.system}.wayscriber
-        #TEST{{{ scroll passthrough fork (devmobasa/wayscriber#459) beside the stable build; its own runtime dir keeps the two daemons apart
+        #TEST{{{ scroll passthrough fork (devmobasa/wayscriber#459)
         (writeShellScriptBin "wayscriber-fork" ''
           rt="$XDG_RUNTIME_DIR/wayscriber-fork"
           mkdir -p -m 700 "$rt"
