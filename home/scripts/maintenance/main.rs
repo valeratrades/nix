@@ -73,7 +73,7 @@ enum Cmd {
     },
 }
 
-const PROJECT_ROOTS: [&str; 5] = ["tmp", "s", "g", "leetcode", "uni"]; // under $HOME
+const PROJECT_ROOTS: [&str; 4] = ["tmp", "s", "g", "uni"]; // under $HOME
 
 /// written by home-manager from ./config.nix
 #[derive(Deserialize)]
@@ -583,10 +583,19 @@ impl Ctx {
                     let stray_target = !in_cleaned && cargo_target(path) && !(entry.file_name() == "target" && parent.join("Cargo.toml").exists());
                     if stray_target && let Some(days) = self.project_last_use(path, false).and_then(|t| self.unused_days(t, self.cfg.horizon_long)) {
                         self.remove(path, format_args!("cargo target dir, not built for {days}d"));
+                    } else if !in_cleaned && cargo_target(path) {
+                        self.prune_kache_incremental(path);
                     }
                     continue;
                 }
                 if !entry.file_type().is_dir() {
+                    continue;
+                }
+                if entry.file_name() == "incremental.kache-preserved" {
+                    walk.skip_current_dir(); // in a target whose CACHEDIR.TAG is gone, so not taken for an artefact
+                    if !in_cleaned {
+                        self.prune_kache_preserved(path);
+                    }
                     continue;
                 }
                 doing(format_args!("scanning {}", path.display()));
@@ -632,6 +641,42 @@ impl Ctx {
         if !self.dry_run {
             let secs = started.duration_since(UNIX_EPOCH).unwrap().as_secs();
             fs::write(&self.last_clean, secs.to_string()).unwrap_or_else(|e| panic!("{}: {e}", self.last_clean.display()));
+        }
+    }
+
+    /// kache sets rustc's incremental dirs aside per crate hash and never collects them (a worktree's target reached 258G); rustc rebuilds a missing one
+    fn prune_kache_incremental(&self, target: &Path) {
+        let subdirs = |dir: &Path| -> Vec<PathBuf> {
+            match fs::read_dir(dir) {
+                Ok(entries) => entries.map(|e| e.unwrap_or_else(|e| panic!("{}: {e}", dir.display()))).filter(|e| e.file_type().is_ok_and(|t| t.is_dir())).map(|e| e.path()).collect(),
+                Err(e) => {
+                    self.report(true, format_args!("{}: {e}", dir.display()));
+                    vec![]
+                }
+            }
+        };
+        for profile in subdirs(target) {
+            let nested = subdirs(&profile); // rust-analyzer/<profile>
+            for preserved in std::iter::once(profile).chain(nested).map(|p| p.join("incremental.kache-preserved")).filter(|p| p.is_dir()) {
+                self.prune_kache_preserved(&preserved);
+            }
+        }
+    }
+
+    fn prune_kache_preserved(&self, preserved: &Path) {
+        let entries = match fs::read_dir(preserved) {
+            Ok(entries) => entries,
+            Err(e) => return self.report(true, format_args!("{}: {e}", preserved.display())),
+        };
+        for krate in entries.map(|e| e.unwrap_or_else(|e| panic!("{}: {e}", preserved.display())).path()) {
+            match fs::metadata(&krate).and_then(|m| m.modified()) {
+                Ok(mtime) => {
+                    if let Some(days) = self.unused_days(mtime, self.cfg.horizon_fast) {
+                        self.remove(&krate, format_args!("kache-preserved incremental, not compiled for {days}d"));
+                    }
+                }
+                Err(e) => self.report(true, format_args!("{}: {e}", krate.display())),
+            }
         }
     }
 
