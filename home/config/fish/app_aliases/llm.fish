@@ -31,7 +31,7 @@ Ours:
                                         flags: s sonnet, o opus, f fable
   Projects in $utmost_importance_projects default to fable and refuse opus
 
-  mode perf|cost|show                   Default subagent model: perf opus, cost sonnet
+  mode perf|cost|show                   Subagents: perf opus, 60 at once; cost sonnet, default cap
   auto on|off                           Toggle auto account rotation
   rotate-acc [--new] [acc]              Switch account (fzf if none given)
   review [-f] [args...]                 Start a review from a picked prompt
@@ -53,14 +53,14 @@ Ours:
         return
     end
     if [ "$argv[1]" = mode ]
-        # the mode lives only as env.CLAUDE_CODE_SUBAGENT_MODEL in the global settings
+        # the mode lives only in the global settings' env: CLAUDE_CODE_SUBAGENT_MODEL, and CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS under perf
         set -l settings (realpath ~/.claude/settings.json) # mv onto the target, so the symlink into the repo survives
-        set -l model
+        set -l filter
         switch "$argv[2]"
             case perf
-                set model opus
+                set filter '.env.CLAUDE_CODE_SUBAGENT_MODEL = "opus" | .env.CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS = "60"' # 3x claude's default of 20
             case cost
-                set model sonnet
+                set filter '.env.CLAUDE_CODE_SUBAGENT_MODEL = "sonnet" | del(.env.CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS)'
             case show
                 switch (jq -r .env.CLAUDE_CODE_SUBAGENT_MODEL $settings)
                     case opus
@@ -77,7 +77,7 @@ Ours:
                 return 1
         end
         set -l tmp (mktemp); or return 1
-        jq --arg m $model '.env.CLAUDE_CODE_SUBAGENT_MODEL = $m' $settings >$tmp; and chmod --reference=$settings $tmp; and mv $tmp $settings; or return 1
+        jq $filter $settings >$tmp; and chmod --reference=$settings $tmp; and mv $tmp $settings; or return 1
         return
     end
     if [ "$argv[1]" = logout-all ]

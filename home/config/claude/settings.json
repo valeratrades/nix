@@ -6,6 +6,7 @@
     "GIT_ASKPASS": "/run/current-system/sw/bin/false",
     "CLAUDE_CODE_TMPDIR": "/home/v/tmp",
     "CLAUDE_CODE_SUBAGENT_MODEL": "opus",
+    "CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS": "60",
     "CLAUDE_CODE_ENABLE_TODO_TOOLS": "1"
   },
   "permissions": {
