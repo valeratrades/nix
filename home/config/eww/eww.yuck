@@ -24,7 +24,7 @@
 		:visible {bar_visible == "true"}
 
 		; ; Rendered conditionally
-		(label :visible presenting :text "󰐨")
+		(label :visible presenting :text "󰐨 " :class "white")
 		(tg_buffered)
 		(sway_mode)
 		(speech_recording)
