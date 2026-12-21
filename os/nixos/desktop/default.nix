@@ -67,16 +67,7 @@
         rofi
         swappy
         wl-mirror
-        #TEST{{{ scroll passthrough fork (devmobasa/wayscriber#459)
-        (writeShellScriptBin "wayscriber-fork" ''
-          rt="$XDG_RUNTIME_DIR/wayscriber-fork"
-          mkdir -p -m 700 "$rt"
-          case "$WAYLAND_DISPLAY" in /*) ;; *) export WAYLAND_DISPLAY="$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY" ;; esac
-          XDG_RUNTIME_DIR="$rt" exec ${
-            inputs.wayscriber-fork.packages.${pkgs.stdenv.hostPlatform.system}.wayscriber
-          }/bin/wayscriber "$@"
-        '')
-        #TEST}}}
+        inputs.wayscriber.packages.${pkgs.stdenv.hostPlatform.system}.wayscriber
       ]
 
       # AI

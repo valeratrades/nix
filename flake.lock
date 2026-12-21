@@ -6824,7 +6824,7 @@
         "translate_infrequent": "translate_infrequent_2",
         "v_flakes": "v_flakes_17",
         "wallpaper_carousel": "wallpaper_carousel",
-        "wayscriber-fork": "wayscriber-fork",
+        "wayscriber": "wayscriber",
         "winapps": "winapps"
       }
     },
@@ -7174,7 +7174,7 @@
     "rust-overlay_23": {
       "inputs": {
         "nixpkgs": [
-          "wayscriber-fork",
+          "wayscriber",
           "nixpkgs"
         ]
       },
@@ -8419,23 +8419,23 @@
         "type": "github"
       }
     },
-    "wayscriber-fork": {
+    "wayscriber": {
       "inputs": {
         "flake-utils": "flake-utils_23",
         "nixpkgs": "nixpkgs_37",
         "rust-overlay": "rust-overlay_23"
       },
       "locked": {
-        "lastModified": 1797534169,
-        "narHash": "sha256-qzWW7dqvfQXbyIJ0F0UW/O04aTp2nye7ZT2eROx79Kw=",
-        "owner": "valeratrades",
+        "lastModified": 1797874551,
+        "narHash": "sha256-3KzXoo3Kf5lwzfVBE0df+oxXW1l0hsHABaCjYJR+FKM=",
+        "owner": "devmobasa",
         "repo": "wayscriber",
-        "rev": "74cabcf560477f3ddac1122609c82bc97dcc1ab9",
+        "rev": "429cf30f37403a5623e337f94f1d8e536213e35f",
         "type": "github"
       },
       "original": {
-        "owner": "valeratrades",
-        "ref": "feat/scroll-passthrough",
+        "owner": "devmobasa",
+        "ref": "v0.9.33",
         "repo": "wayscriber",
         "type": "github"
       }
