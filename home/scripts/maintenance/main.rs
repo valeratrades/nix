@@ -1124,6 +1124,7 @@ impl Ctx {
     fn sweep_redirects(&self) {
         let hops = &self.redirects;
         let live = self.live_claudes();
+        let pwds = logical_cwds();
         let claude_projects = self.claude_dir().join("projects");
         if self.verbosity >= 2 {
             println!("\x1b[34mSweeping redirects in {} unfollowed for {}\x1b[0m", hops.display(), self.cfg.horizon_long);
@@ -1144,11 +1145,19 @@ impl Ctx {
             let front = self.home.join(hop.strip_prefix(hops).expect("walked from hops"));
             let front_str = front.to_str().expect("fronts are UTF-8 paths");
             let holders = |claude_dir: bool| -> Vec<String> {
-                let held = |cwd: &str| match claude_dir {
-                    true => front.file_name().is_some_and(|name| *name == *claude_encode(cwd)),
-                    false => rebase(cwd, front_str, front_str).is_some(),
-                };
-                live.iter().filter(|(cwd, _)| held(cwd)).map(|(cwd, pid)| format!("claude {pid} in {cwd}")).collect()
+                match claude_dir {
+                    true => live.iter().filter(|(cwd, _)| front.file_name().is_some_and(|name| *name == *claude_encode(cwd))).map(|(cwd, pid)| format!("claude {pid} in {cwd}")).collect(),
+                    false => {
+                        let mut by_comm: BTreeMap<&str, Vec<u32>> = BTreeMap::new();
+                        for (pid, comm, _) in pwds.iter().filter(|(.., pwd)| rebase(pwd, front_str, front_str).is_some()) {
+                            by_comm.entry(comm).or_default().push(*pid);
+                        }
+                        by_comm.into_iter().map(|(comm, pids)| match pids.as_slice() {
+                            [pid] => format!("{comm} {pid}"),
+                            pids => format!("{comm} ×{}", pids.len()),
+                        }).collect()
+                    }
+                }
             };
             if front.parent() == Some(claude_projects.as_path()) {
                 match holders(true).as_slice() {
@@ -1181,7 +1190,7 @@ impl Ctx {
                     self.remove(hop, format_args!("hop of {}", front.display()));
                 }
                 Ok((followed, true)) => match holders(false).as_slice() {
-                    [] => self.report(true, format_args!("{} was followed {}d ago: something still points at the old path", front.display(), days_since(followed))),
+                    [] => self.report(true, format_args!("{} was followed {}d ago: something still points at the old path, or globbed through it", front.display(), days_since(followed))),
                     holders => self.report(true, format_args!("{} was followed {}d ago, and {} still started under it", front.display(), days_since(followed), holders.join(", "))),
                 },
                 Ok((_, false)) => {}
@@ -1426,6 +1435,25 @@ fn is_artefact(entry: &walkdir::DirEntry) -> bool {
         t if t.is_dir() => matches!(&*name, "node_modules" | ".next" | ".turbo") || cargo_target(entry.path()),
         _ => false,
     }
+}
+
+/// `(pid, comm, $PWD)` per process: a shell keeps the cwd it was started in by name, so it resolves through a redirect on every relative lookup
+fn logical_cwds() -> Vec<(u32, String, String)> {
+    let mut found = vec![];
+    for entry in fs::read_dir("/proc").expect("procfs is mounted") {
+        let entry = entry.expect("procfs lists without error");
+        let Some(pid) = entry.file_name().to_str().and_then(|n| n.parse::<u32>().ok()) else { continue }; // not a process dir
+        let read = |f: &str| fs::read(entry.path().join(f));
+        let (environ, comm) = match (read("environ"), read("comm")) {
+            (Ok(environ), Ok(comm)) => (environ, comm),
+            (Err(e), _) | (_, Err(e)) if matches!(e.kind(), io::ErrorKind::NotFound | io::ErrorKind::PermissionDenied) || e.raw_os_error() == Some(3) => continue, // exited since listing (ESRCH), or another user's, which cannot hold our moves
+            (Err(e), _) | (_, Err(e)) => panic!("/proc/{pid}: {e}"),
+        };
+        if let Some(pwd) = environ.split(|b| *b == 0).find_map(|var| var.strip_prefix(b"PWD=")) {
+            found.push((pid, String::from_utf8_lossy(&comm).trim_end().to_owned(), String::from_utf8_lossy(pwd).into_owned()));
+        }
+    }
+    found
 }
 
 fn days_since(t: SystemTime) -> u64 {

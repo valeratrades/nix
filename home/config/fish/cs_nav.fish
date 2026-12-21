@@ -7,9 +7,9 @@ set -l _cs_navs \
     csd "$HOME/Downloads/" \
     css "$HOME/s/" \
     cse "$HOME/s/ev/" \
-    csq "$HOME/s/ev/_quant/" \
-    csa "$HOME/s/ev/_sa/" \
-    csre "$HOME/s/ev/_estate/" \
+    csq "$HOME/s/ev/quant/" \
+    csa "$HOME/s/ev/sa/" \
+    csre "$HOME/s/ev/estate/" \
     csr "$HOME/trading/" \
     csh "$NIXOS_CONFIG/home/scripts/" \
     csm "$HOME/math/" \
