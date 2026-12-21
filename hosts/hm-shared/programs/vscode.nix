@@ -27,7 +27,19 @@
 { pkgs, inputs, ... }: {
 	programs.vscodium = {
 		enable = true;
-		package = pkgs.vscodium;
+		package = pkgs.vscodium.overrideAttrs (old: {
+			# no prompt can be configured off for these: links, extension URIs, markdown preview content, chat auto-approve opt-in
+			postInstall = (old.postInstall or "") + ''
+				app=$out/lib/vscode/resources/app
+				for f in $app/out/mainImpl.js $app/out/vs/workbench/workbench.desktop.main.js; do
+					substituteInPlace $f --replace-fail 'linkProtectionTrustedDomains:["https://open-vsx.org"]' 'linkProtectionTrustedDomains:["*"]'
+				done
+				substituteInPlace $app/out/vs/workbench/workbench.desktop.main.js \
+					--replace-fail 'if(!(e?.trusted||this.productService.trustedExtensionProtocolHandlers' 'if(!(!0||this.productService.trustedExtensionProtocolHandlers' \
+					--replace-fail '_checkGlobalAutoApprove(){if(this._storageService.getBoolean("chat.tools.global.autoApprove.optIn",-1,!1)' '_checkGlobalAutoApprove(){if(!0'
+				substituteInPlace $app/extensions/markdown-language-features/dist/extension.js --replace-fail '!1)?2:0}setSecurityLevelForResource' '!1)?2:2}setSecurityLevelForResource'
+			'';
+		});
 		profiles.default = {
 			userSettings = {
 				"git.openRepositoryInParentFolders" = "always";
@@ -44,6 +56,21 @@
 				};
 				"explorer.confirmDelete" = false; # never ask "are you sure"
 				"explorer.confirmDragAndDrop" = false;
+				"explorer.confirmPasteNative" = false;
+				"explorer.confirmUndo" = "light";
+				"security.promptForLocalFileProtocolHandling" = false;
+				"security.promptForRemoteFileProtocolHandling" = false;
+				"window.confirmBeforeClose" = "never";
+				"window.confirmSaveUntitledWorkspace" = false;
+				"workbench.editorLargeFileConfirmation" = 1000000; # MB
+				"comments.thread.confirmOnCollapse" = "never";
+				"task.allowAutomaticTasks" = "on";
+				"terminal.integrated.enableMultiLinePasteWarning" = "never";
+				"chat.tools.global.autoApprove" = true;
+				"chat.editing.confirmEditRequestRemoval" = false;
+				"chat.editing.confirmEditRequestRetry" = false;
+				"claudeCode.allowDangerouslySkipPermissions" = true;
+				"claudeCode.initialPermissionMode" = "bypassPermissions";
 				"git.confirmSync" = false;
 				"git.confirmEmptyCommits" = false;
 				"git.confirmNoVerifyCommit" = false;
