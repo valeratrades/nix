@@ -730,20 +730,6 @@ in {
         993 # IMAP (for himalaya)
         465 # SMTP (for himalaya)
       ];
-
-      # to transfer files from phone
-      allowedTCPPortRanges = [{
-        from = 1714;
-        to = 1764;
-      }];
-      allowedUDPPortRanges = [{
-        from = 1714;
-        to = 1764;
-      }];
-      extraStopCommands = ''
-        iptables -D nixos-fw -p tcp --source 192.0.2.0/24 --dport 1714:1764 -j nixos-fw-accept || true
-        iptables -D nixos-fw -p udp --source 192.0.2.0/24 --dport 1714:1764 -j nixos-fw-accept || true
-      '';
     };
 
     hostName = user.desktopHostName; # HACK: would not be for servers
