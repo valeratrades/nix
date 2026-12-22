@@ -97,7 +97,9 @@ const COLOR_TRACE: &str = "#6b6b6b";
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 enum ClaudeState {
-    Empty,       // No claude running (shell prompt)
+    #[serde(rename = "none")]
+    NoSession, // No claude running (shell prompt)
+    Empty,       // Claude open on a conversation with nothing in it (welcome screen, after /clear)
     Active,      // Claude is processing (spinner visible)
     Planning,    // Active, with plan mode on
     Finished,    // Claude waiting for input (> prompt, no spinner)
@@ -154,6 +156,7 @@ impl ClaudeState {
             | ClaudeState::Answered
             | ClaudeState::Partial => true,
             ClaudeState::Empty // may still be booting, a prompt arg not yet sent
+            | ClaudeState::NoSession
             | ClaudeState::Active
             | ClaudeState::Planning
             | ClaudeState::Ongoing
@@ -164,6 +167,7 @@ impl ClaudeState {
 
     fn as_str(&self) -> &'static str {
         match self {
+            ClaudeState::NoSession => "none",
             ClaudeState::Empty => "empty",
             ClaudeState::Active => "active",
             ClaudeState::Planning => "planning",
@@ -510,7 +514,7 @@ impl fmt::Display for Sessions {
                             pango_escape(&padded_state)
                         )
                     }
-                    ClaudeState::Done => {
+                    ClaudeState::Done | ClaudeState::NoSession => {
                         format!(
                             "<span foreground=\"{COLOR_TRACE}\">{}</span>",
                             pango_escape(&padded_state)
@@ -555,7 +559,7 @@ impl fmt::Display for Sessions {
                     ClaudeState::Answered | ClaudeState::Partial => {
                         padded_state.truecolor(0xd0, 0xbe, 0x79)
                     }
-                    ClaudeState::Done => padded_state.bright_black(),
+                    ClaudeState::Done | ClaudeState::NoSession => padded_state.bright_black(),
                     ClaudeState::Empty => padded_state.yellow(),
                     ClaudeState::Draft => padded_state.cyan(),
                     ClaudeState::Question
@@ -1989,7 +1993,7 @@ fn get_claude_windows(vote: bool) -> Vec<ClaudeWindow> {
 
     let captures = capture_panes(&targets);
     // A pane that vanished mid-poll gets no entry; empty captures reach exactly
-    // the readings a failed capture produced before — Finished live, Empty dead.
+    // the readings a failed capture produced before — Finished live, NoSession dead.
     let missing = PaneCapture::default();
     let mut claude_windows = Vec::new();
 
@@ -2098,7 +2102,7 @@ fn get_claude_windows(vote: bool) -> Vec<ClaudeWindow> {
             match dead_claude_resume_id(&tail)
                 .map(|id| (id, determine_claude_activity(caps, None).state))
             {
-                Some((id, state)) if state != ClaudeState::Empty => {
+                Some((id, state)) if state != ClaudeState::NoSession => {
                     let file = get_process_cwd(pane_pid).and_then(|cwd| {
                         let home = std::env::var("HOME").ok()?;
                         Some(
@@ -2113,7 +2117,7 @@ fn get_claude_windows(vote: bool) -> Vec<ClaudeWindow> {
                     let context = file.as_deref().and_then(context_tokens);
                     (state, None, None, summary, model, context)
                 }
-                _ => (ClaudeState::Empty, None, None, None, None, None),
+                _ => (ClaudeState::NoSession, None, None, None, None, None),
             }
         };
 
@@ -2591,7 +2595,7 @@ fn classify_activity(
     let sent_prompt = lines
         .iter()
         .enumerate()
-        .any(|(i, l)| Some(i) != input_box && l.starts_with("❯ ") && !l[4..].trim().is_empty()); // a turn cut before its first reply leaves no "●"
+        .any(|(i, l)| Some(i) != input_box && l.starts_with("❯ ") && !matches!(l[4..].trim(), "" | "/clear")); // a turn cut before its first reply leaves no "●"
     if !sent_prompt
         && !content
             .lines()
@@ -2624,7 +2628,7 @@ fn classify_activity(
         let state = if ui_above_hint {
             ClaudeState::Finished
         } else {
-            ClaudeState::Empty
+            ClaudeState::NoSession
         };
         return ActivityResult {
             state,
@@ -3139,7 +3143,7 @@ fn main() {
         .iter()
         .filter(|(_, wins)| {
             wins.iter()
-                .any(|w| w.state != ClaudeState::Empty || w.claude_running)
+                .any(|w| w.state != ClaudeState::NoSession || w.claude_running)
         })
         .map(|(session, _)| session.clone())
         .collect();
@@ -3153,7 +3157,7 @@ fn main() {
     let mut seen_empty_session: HashSet<&str> = HashSet::new();
 
     for window in &windows {
-        if window.state == ClaudeState::Empty && !window.claude_running {
+        if window.state == ClaudeState::NoSession && !window.claude_running {
             if sessions_with_non_empty.contains(&window.session) {
                 continue;
             }
@@ -3334,6 +3338,7 @@ mod tests {
     fn expected_state_from_name(stem: &str) -> ClaudeState {
         let prefix = stem.split("__").next().expect("fixture name has a prefix");
         match prefix {
+            "none" => ClaudeState::NoSession,
             "empty" => ClaudeState::Empty,
             "active" => ClaudeState::Active,
             "planning" => ClaudeState::Planning,
