@@ -308,27 +308,25 @@
     Install.WantedBy = [ "timers.target" ];
   };
 
-  # Drains what `__cargo_sweep_arm` (home/config/fish/app_aliases/cargo.fish) queues when a repo's
-  # target/ crosses 50GiB. Out of the shell entirely because a sweep is a minute of unlinking 100k+
-  # files: at idle IO priority it yields to a foreground build rather than fighting it for the disk.
+  # A sweep is a minute of unlinking 100k+ files: at idle IO priority it yields to a foreground build rather than fighting it for the disk.
   systemd.user.services.cargo-sweep = {
-    Unit.Description = "Sweep stale build artifacts from queued cargo target dirs";
+    Unit.Description = "Sweep stale units and incremental dirs from the cargo target dirs kache tracks";
     Service = let
       sweep = pkgs.writeShellApplication {
-        name = "cargo-sweep-queue";
-        runtimeInputs = [ pkgs.cargo-sweep pkgs.coreutils pkgs.procps ];
-        text = builtins.readFile "${self}/home/scripts/cargo_sweep_queue.sh";
+        name = "cargo-sweep";
+        runtimeInputs = [ pkgs.cargo-sweep pkgs.coreutils pkgs.util-linux pkgs.jq pkgs.fd inputs.v_flakes.packages.${pkgs.stdenv.hostPlatform.system}.kache ]; # cargo-sweep's `cargo metadata` takes the user's cargo off PATH
+        text = builtins.readFile "${self}/home/scripts/cargo_sweep.sh";
       };
     in {
       Type = "oneshot";
       Nice = 19;
       IOSchedulingClass = "idle";
-      ExecStart = "${sweep}/bin/cargo-sweep-queue";
+      ExecStart = "${sweep}/bin/cargo-sweep";
     };
   };
 
   systemd.user.timers.cargo-sweep = {
-    Unit.Description = "Periodically drain the cargo-sweep queue";
+    Unit.Description = "Hourly cargo-sweep";
     Timer = {
       OnBootSec = "10min";
       OnUnitActiveSec = "1h";
@@ -700,7 +698,7 @@
         recursive = true;
       };
 
-      # agents' cargo leaves a unit per feature/lockfile/rustflags change several times a day; kache's 30d default let main's target reach 57 copies of one test binary
+      # unit cleanup needs a liveness receipt, which kache refuses for a workspace holding a symlink (every v_flakes repo); the `cargo-sweep` timer collects targets instead
       ".config/kache/config.toml".source = (pkgs.formats.toml { }).generate "kache-config.toml" {
         cache.auto_clean_unused_units_days = 2; # relatime refreshes atime at most daily, so 1 could drop units still in use
         cache.auto_clean_idle_targets_days = 7; # agents leave whole CARGO_TARGET_DIRs behind (target-uikit-compare, target/check); unit pruning keeps the dirs

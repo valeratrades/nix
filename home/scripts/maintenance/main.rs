@@ -583,8 +583,6 @@ impl Ctx {
                     let stray_target = !in_cleaned && cargo_target(path) && !(entry.file_name() == "target" && parent.join("Cargo.toml").exists());
                     if stray_target && let Some(days) = self.project_last_use(path, false).and_then(|t| self.unused_days(t, self.cfg.horizon_long)) {
                         self.remove(path, format_args!("cargo target dir, not built for {days}d"));
-                    } else if !in_cleaned && cargo_target(path) {
-                        self.prune_kache_incremental(path);
                     }
                     continue;
                 }
@@ -592,10 +590,7 @@ impl Ctx {
                     continue;
                 }
                 if entry.file_name() == "incremental.kache-preserved" {
-                    walk.skip_current_dir(); // in a target whose CACHEDIR.TAG is gone, so not taken for an artefact
-                    if !in_cleaned {
-                        self.prune_kache_preserved(path);
-                    }
+                    walk.skip_current_dir(); // in a target whose CACHEDIR.TAG is gone, so not taken for an artefact; the `cargo-sweep` timer prunes it
                     continue;
                 }
                 doing(format_args!("scanning {}", path.display()));
@@ -642,86 +637,6 @@ impl Ctx {
             let secs = started.duration_since(UNIX_EPOCH).unwrap().as_secs();
             fs::write(&self.last_clean, secs.to_string()).unwrap_or_else(|e| panic!("{}: {e}", self.last_clean.display()));
         }
-    }
-
-    /// kache sets rustc's incremental dirs aside per crate hash and never collects them (a worktree's target reached 258G); rustc rebuilds a missing one
-    fn prune_kache_incremental(&self, target: &Path) {
-        let subdirs = |dir: &Path| -> Vec<PathBuf> {
-            match fs::read_dir(dir) {
-                Ok(entries) => entries.map(|e| e.unwrap_or_else(|e| panic!("{}: {e}", dir.display()))).filter(|e| e.file_type().is_ok_and(|t| t.is_dir())).map(|e| e.path()).collect(),
-                Err(e) => {
-                    self.report(true, format_args!("{}: {e}", dir.display()));
-                    vec![]
-                }
-            }
-        };
-        for profile in subdirs(target) {
-            let nested = subdirs(&profile); // rust-analyzer/<profile>
-            for preserved in std::iter::once(profile).chain(nested).map(|p| p.join("incremental.kache-preserved")).filter(|p| p.is_dir()) {
-                self.prune_kache_preserved(&preserved);
-            }
-        }
-    }
-
-    fn prune_kache_preserved(&self, preserved: &Path) {
-        let entries = match fs::read_dir(preserved) {
-            Ok(entries) => entries,
-            Err(e) => return self.report(true, format_args!("{}: {e}", preserved.display())),
-        };
-        let mut superseded = vec![];
-        for krate in entries.map(|e| e.unwrap_or_else(|e| panic!("{}: {e}", preserved.display())).path()) {
-            match fs::metadata(&krate).and_then(|m| m.modified()) {
-                Ok(mtime) => match self.unused_days(mtime, self.cfg.horizon_fast) {
-                    Some(days) => self.remove(&krate, format_args!("kache-preserved incremental, not compiled for {days}d")),
-                    None => superseded.extend(self.superseded_sessions(&krate)),
-                },
-                Err(e) => self.report(true, format_args!("{}: {e}", krate.display())),
-            }
-        }
-        if superseded.is_empty() {
-            return;
-        }
-        let why = "rustc reads only a crate's newest session";
-        if self.dry_run {
-            return self.report(false, format_args!("would remove {} superseded incremental sessions under {} ({why})", superseded.len() / 2, preserved.display()));
-        }
-        doing(format_args!("removing superseded sessions under {}", preserved.display()));
-        for path in &superseded {
-            let removed = match path.extension().is_some_and(|e| e == "lock") {
-                true => fs::remove_file(path),
-                false => fs::remove_dir_all(path),
-            };
-            match removed {
-                Ok(()) => {}
-                Err(e) if e.kind() == io::ErrorKind::NotFound => {} // a concurrent rustc collected it first
-                Err(e) => self.report(true, format_args!("failed to remove {}: {e}", path.display())),
-            }
-        }
-        self.report(false, format_args!("removed {} superseded incremental sessions under {} ({why})", superseded.len() / 2, preserved.display()));
-    }
-
-    /// every finalized session dir but the newest, each followed by its lock; rustc deletes these itself, but not under kache's preserved dir
-    fn superseded_sessions(&self, krate: &Path) -> Vec<PathBuf> {
-        let mut finalized: Vec<PathBuf> = match fs::read_dir(krate) {
-            Ok(entries) => entries
-                .map(|e| e.unwrap_or_else(|e| panic!("{}: {e}", krate.display())).path())
-                .filter(|p| p.is_dir() && !p.to_string_lossy().ends_with("-working"))
-                .collect(),
-            Err(e) => {
-                self.report(true, format_args!("{}: {e}", krate.display()));
-                return vec![];
-            }
-        };
-        finalized.sort(); // s-<base36 micros>-…, fixed width
-        finalized.pop();
-        finalized
-            .into_iter()
-            .flat_map(|session| {
-                let name = session.file_name().expect("read_dir entry").to_str().expect("rustc names sessions in ascii");
-                let lock = krate.join(format!("{}.lock", name.rsplit_once('-').expect("s-<time>-<rand>-<svh>").0));
-                [session, lock]
-            })
-            .collect()
     }
 
     /// What builds regenerate under `root`. `.claude/` holds live agents' worktrees, which `remove_stale_worktrees` owns.
