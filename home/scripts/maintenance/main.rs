@@ -668,16 +668,60 @@ impl Ctx {
             Ok(entries) => entries,
             Err(e) => return self.report(true, format_args!("{}: {e}", preserved.display())),
         };
+        let mut superseded = vec![];
         for krate in entries.map(|e| e.unwrap_or_else(|e| panic!("{}: {e}", preserved.display())).path()) {
             match fs::metadata(&krate).and_then(|m| m.modified()) {
-                Ok(mtime) => {
-                    if let Some(days) = self.unused_days(mtime, self.cfg.horizon_fast) {
-                        self.remove(&krate, format_args!("kache-preserved incremental, not compiled for {days}d"));
-                    }
-                }
+                Ok(mtime) => match self.unused_days(mtime, self.cfg.horizon_fast) {
+                    Some(days) => self.remove(&krate, format_args!("kache-preserved incremental, not compiled for {days}d")),
+                    None => superseded.extend(self.superseded_sessions(&krate)),
+                },
                 Err(e) => self.report(true, format_args!("{}: {e}", krate.display())),
             }
         }
+        if superseded.is_empty() {
+            return;
+        }
+        let why = "rustc reads only a crate's newest session";
+        if self.dry_run {
+            return self.report(false, format_args!("would remove {} superseded incremental sessions under {} ({why})", superseded.len() / 2, preserved.display()));
+        }
+        doing(format_args!("removing superseded sessions under {}", preserved.display()));
+        for path in &superseded {
+            let removed = match path.extension().is_some_and(|e| e == "lock") {
+                true => fs::remove_file(path),
+                false => fs::remove_dir_all(path),
+            };
+            match removed {
+                Ok(()) => {}
+                Err(e) if e.kind() == io::ErrorKind::NotFound => {} // a concurrent rustc collected it first
+                Err(e) => self.report(true, format_args!("failed to remove {}: {e}", path.display())),
+            }
+        }
+        self.report(false, format_args!("removed {} superseded incremental sessions under {} ({why})", superseded.len() / 2, preserved.display()));
+    }
+
+    /// every finalized session dir but the newest, each followed by its lock; rustc deletes these itself, but not under kache's preserved dir
+    fn superseded_sessions(&self, krate: &Path) -> Vec<PathBuf> {
+        let mut finalized: Vec<PathBuf> = match fs::read_dir(krate) {
+            Ok(entries) => entries
+                .map(|e| e.unwrap_or_else(|e| panic!("{}: {e}", krate.display())).path())
+                .filter(|p| p.is_dir() && !p.to_string_lossy().ends_with("-working"))
+                .collect(),
+            Err(e) => {
+                self.report(true, format_args!("{}: {e}", krate.display()));
+                return vec![];
+            }
+        };
+        finalized.sort(); // s-<base36 micros>-…, fixed width
+        finalized.pop();
+        finalized
+            .into_iter()
+            .flat_map(|session| {
+                let name = session.file_name().expect("read_dir entry").to_str().expect("rustc names sessions in ascii");
+                let lock = krate.join(format!("{}.lock", name.rsplit_once('-').expect("s-<time>-<rand>-<svh>").0));
+                [session, lock]
+            })
+            .collect()
     }
 
     /// What builds regenerate under `root`. `.claude/` holds live agents' worktrees, which `remove_stale_worktrees` owns.
