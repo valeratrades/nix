@@ -14,6 +14,7 @@ colored = "2"
 regex = "1"
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
+strum = { version = "0.27", features = ["derive"] }
 libc = "0.2"
 
 [dev-dependencies]
@@ -94,10 +95,12 @@ const COLOR_INFO_ANSWERED: &str = "#d0be79";
 const COLOR_DEBUG: &str = "#000000";
 const COLOR_TRACE: &str = "#6b6b6b";
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, strum::IntoStaticStr)]
 #[serde(rename_all = "lowercase")]
+#[strum(serialize_all = "lowercase")]
 enum ClaudeState {
     #[serde(rename = "none")]
+    #[strum(serialize = "none")]
     NoSession, // No claude running (shell prompt)
     Empty,       // Claude open on a conversation with nothing in it (welcome screen, after /clear)
     Active,      // Claude is processing (spinner visible)
@@ -106,7 +109,9 @@ enum ClaudeState {
     Done,        // Finished, but untouched for over DONE_AFTER — a stale wait, not a fresh one
     Draft,       // User is typing a message (bypass permissions prompt visible)
     Question,    // Claude is asking a question (numbered options visible)
+    #[strum(serialize = "accept?")]
     Accept,      // Question asking to approve a written plan
+    #[strum(serialize = "merge?")]
     Merge,       // Question asking to merge a PR
     Input,       // User has typed text into the live input box (not yet sent)
     Error,       // Claude hit an error (rate limit, panic, etc.)
@@ -162,29 +167,6 @@ impl ClaudeState {
             | ClaudeState::Ongoing
             | ClaudeState::Error // retries on its own
             | ClaudeState::Limit => false, // claude-accounts.mjs may rotate and resume it
-        }
-    }
-
-    fn as_str(&self) -> &'static str {
-        match self {
-            ClaudeState::NoSession => "none",
-            ClaudeState::Empty => "empty",
-            ClaudeState::Active => "active",
-            ClaudeState::Planning => "planning",
-            ClaudeState::Finished => "finished",
-            ClaudeState::Done => "done",
-            ClaudeState::Draft => "draft",
-            ClaudeState::Question => "question",
-            ClaudeState::Accept => "accept?",
-            ClaudeState::Merge => "merge?",
-            ClaudeState::Input => "input",
-            ClaudeState::Error => "error",
-            ClaudeState::Limit => "limit",
-            ClaudeState::Interrupted => "interrupted",
-            ClaudeState::Stuck => "stuck",
-            ClaudeState::Answered => "answered",
-            ClaudeState::Partial => "partial",
-            ClaudeState::Ongoing => "ongoing",
         }
     }
 }
@@ -339,7 +321,7 @@ impl fmt::Display for Sessions {
         let max_state_len = self
             .entries
             .iter()
-            .map(|e| e.state.as_str().len())
+            .map(|e| <&str>::from(e.state).len())
             .max()
             .unwrap_or(0);
 
@@ -394,7 +376,7 @@ impl fmt::Display for Sessions {
             // Pad state string manually since colored strings mess up format width.
             // Pad to VISIBLE width first; coloring (ANSI or Pango span) is applied
             // after, so it never participates in width math.
-            let state_str = entry.state.as_str();
+            let state_str: &str = entry.state.into();
             let padded_state = format!("{:width$}", state_str, width = max_state_len);
             let votes_prefix = if max_votes_len > 0 {
                 let cell = entry
@@ -514,7 +496,7 @@ impl fmt::Display for Sessions {
                             pango_escape(&padded_state)
                         )
                     }
-                    ClaudeState::Done | ClaudeState::NoSession => {
+                    ClaudeState::NoSession => {
                         format!(
                             "<span foreground=\"{COLOR_TRACE}\">{}</span>",
                             pango_escape(&padded_state)
@@ -559,8 +541,8 @@ impl fmt::Display for Sessions {
                     ClaudeState::Answered | ClaudeState::Partial => {
                         padded_state.truecolor(0xd0, 0xbe, 0x79)
                     }
-                    ClaudeState::Done | ClaudeState::NoSession => padded_state.bright_black(),
-                    ClaudeState::Empty => padded_state.yellow(),
+                    ClaudeState::NoSession => padded_state.bright_black(),
+                    ClaudeState::Empty | ClaudeState::Done => padded_state.yellow(),
                     ClaudeState::Draft => padded_state.cyan(),
                     ClaudeState::Question
                     | ClaudeState::Accept
@@ -2778,7 +2760,7 @@ struct FableUsage {
 
 #[derive(Default, Serialize, Deserialize)]
 struct CacheState {
-    /// "session:window_index" -> state name (as_str)
+    /// "session:window_index" -> state name
     window_states: HashMap<String, String>,
     /// by account
     fable: HashMap<String, FableUsage>,
@@ -3034,7 +3016,7 @@ fn current_state_map(windows: &[ClaudeWindow]) -> HashMap<String, String> {
         .map(|w| {
             (
                 format!("{}:{}", w.session, w.window_index),
-                w.state.as_str().to_string(),
+                <&str>::from(w.state).to_string(),
             )
         })
         .collect()
@@ -3071,7 +3053,7 @@ fn should_recompute(prev: &CacheState, windows: &[ClaudeWindow], account: &str) 
     }
     for w in windows {
         let key = format!("{}:{}", w.session, w.window_index);
-        let new_state = w.state.as_str();
+        let new_state: &str = w.state.into();
         let old_state = prev
             .window_states
             .get(&key)
