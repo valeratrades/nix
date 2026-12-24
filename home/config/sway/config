@@ -393,6 +393,8 @@ mode "size_presets" {
 	bindsym 6 exec "$resize_centered _ 650 && $switch_out"
 	bindsym 7 exec "$resize_centered _ 768 && $switch_out"
 	bindsym 8 exec "$resize_centered _ 1229 && $switch_out"
+	bindsym 9 exec "$resize_centered 512 290 && $switch_out"
+	bindsym 0 exec "$resize_centered 688 389 && $switch_out"
 
 	bindsym $left move left
 	bindsym $down move down
@@ -406,7 +408,7 @@ mode "size_presets" {
 	bindsym Escape exec $switch_out
 	bindsym q exec $switch_out
 }
-bindsym $mod+apostrophe exec "swaymsg mode size_presets && eww --no-daemonize update sway_mode='size_presets (1=350x650,2-5=width,6-8=height,snrt=move)'"
+bindsym $mod+apostrophe exec "swaymsg mode size_presets && eww --no-daemonize update sway_mode='size_presets (1=350x650,2-5=width,6-8=height,9/0=yt_player,snrt=move)'"
 
 focus_wrapping no
 bindsym $mod+$left focus left
