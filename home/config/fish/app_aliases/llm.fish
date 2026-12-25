@@ -13,6 +13,27 @@ function claude
     end
     set -fx CLAUDE_SECURESTORAGE_CONFIG_DIR (ask_llm dev claude-account current)
     or return 1
+    # the binary's own alias table is as old as its pin; clc/clm map the tiers themselves
+    if not set -q ANTHROPIC_BASE_URL
+        set -l cache ~/.cache/claude-latest-models
+        if not test -n "$(command find $cache -mmin -60 2>/dev/null)"
+            set -l page (curl -sSfL -m 3 https://platform.claude.com/docs/en/about-claude/models/overview.md | string collect)
+            set -l latest
+            for family in opus sonnet haiku fable
+                set -a latest (string match -rag "`(claude-$family-\d+(?:-\d{1,2})?)`" -- $page | sort -Vu | tail -1)
+            end
+            if [ (count $latest) -eq 4 ]
+                mkdir -p (path dirname $cache); and printf '%s\n' $latest >$cache
+            else
+                echo "claude: couldn't read the latest model ids from Anthropic's docs; using the last known ones" >&2
+            end
+        end
+        if test -f $cache
+            for id in (cat $cache)
+                set -fx ANTHROPIC_DEFAULT_(string upper (string split -f2 - $id))_MODEL $id
+            end
+        end
+    end
     # background.slice (CPUWeight=30): agents' builds otherwise share the tmux cgroup with interactive shells and starve them
     systemd-run --user --scope --quiet --slice=background.slice env -u ANTHROPIC_API_KEY claude $argv
 end
