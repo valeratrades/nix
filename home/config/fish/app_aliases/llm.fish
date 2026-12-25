@@ -98,7 +98,7 @@ Ours:
         return
     end
     if [ "$argv[1]" = review ]
-        # `-f` here selects by hand rather than picking fable; `cl review -m claude-fable-5-1` still works
+        # `-f` here selects by hand rather than picking fable; `cl review -m fable` still works
         set -l pick_args
         set -l rest
         for arg in $argv[2..]
@@ -145,7 +145,7 @@ Ours:
             set -a passthrough_args --effort
         else if string match -qr '^-[a-z]+$' -- $arg
             # bundled short flags: extract the model letters, pass the rest back to claude
-            for pair in s:sonnet o:opus f:claude-fable-5-1
+            for pair in s:sonnet o:opus f:fable
                 set -l letter (string split -f1 : -- $pair)
                 if string match -q "*$letter*" -- $arg
                     set model (string split -f2 : -- $pair)
@@ -171,7 +171,7 @@ Ours:
                 return 1
             end
             if [ -z "$model" ]
-                set model claude-fable-5-1
+                set model fable
             end
             break
         end
